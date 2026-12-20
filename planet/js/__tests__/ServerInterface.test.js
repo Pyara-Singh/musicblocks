@@ -939,6 +939,7 @@ describe("ServerInterface", () => {
             if (success) {
                 expect(mockPlanet.GlobalPlanet.cache.repo.ProjectData).toBeNull();
                 expect(mockPlanet.GlobalPlanet.refreshProjects).toHaveBeenCalledTimes(1);
+                expect(mockCacheManager.cacheProject).toHaveBeenCalledTimes(1);
                 expect(mockCacheManager.cacheProject).toHaveBeenCalledWith("repo", null);
                 expect(mockCacheManager.deleteMetadata).toHaveBeenCalledWith("repo");
             } else {

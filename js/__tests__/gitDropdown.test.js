@@ -766,7 +766,13 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
             expect(manager._pendingStatusWrites.has("p1")).toBe(true);
         });
 
-        test.each(["disconnected before dispatch", "pending sync failed", "uncertain PUT"])(
+        const savePhases = [
+            "disconnected before dispatch",
+            "intent write failed",
+            "pending sync failed",
+            "uncertain PUT"
+        ];
+        test.each(savePhases)(
             "waits past the bridge deadline for the real draft result: %s",
             async phase => {
                 jest.useFakeTimers();
@@ -809,6 +815,8 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
                     const offline = jest.spyOn(gitDropdown, "_isOffline").mockReturnValue(false);
                     if (phase === "disconnected before dispatch")
                         offline.mockReturnValueOnce(false).mockReturnValueOnce(true);
+                    if (phase === "intent write failed")
+                        manager.storage.save.mockRejectedValueOnce(new Error("local write failed"));
                     const events = [];
                     let release, entered;
                     const pause = new Promise(resolve => {
@@ -850,7 +858,8 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
                     first.then(() => {
                         settled = true;
                     });
-                    await started;
+                    await Promise.race([started, first]);
+                    expect(settled).toBe(false);
                     const second = gitDropdown._doCommit("repo", "key", "B");
                     await jest.advanceTimersByTimeAsync(10_001);
                     expect(events).toEqual([]);

@@ -1033,10 +1033,11 @@ class ServerInterface {
                 metadataStale: true
             };
         }
+        let projectCleared = false;
         try {
             await this._queueMetadataWrite(repoName, async () => {
                 await this._initCache();
-                await Promise.all([
+                [projectCleared] = await Promise.all([
                     this.cacheManager.cacheProject(repoName, null),
                     this.cacheManager.deleteMetadata(repoName)
                 ]);
@@ -1053,6 +1054,7 @@ class ServerInterface {
         } catch (err) {
             console.warn("[ServerInterface] Could not refresh gallery:", err);
         }
+        return projectCleared;
     }
 
     async _invalidateEditedProject(repoName) {
@@ -1060,9 +1062,7 @@ class ServerInterface {
         const version = { stale: true };
         this._editVersions.set(repoName, version);
         try {
-            await this.refreshProjectGallery(repoName);
-            if (this._editVersions.get(repoName) !== version) return;
-            if (await this.cacheManager.cacheProject(repoName, null)) version.stale = false;
+            if (await this.refreshProjectGallery(repoName)) version.stale = false;
         } catch (error) {
             console.warn("[ServerInterface] Saved project cache invalidation failed:", error);
         }

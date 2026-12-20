@@ -847,11 +847,7 @@ class GitDropdownUI {
 
         const save = async () => {
             if (this._isOffline()) return saveOffline();
-            // ── Step 2: attempt the commit, abort instantly if network drops ──────
-            // Wire an AbortController to the browser "offline" event so that if
-            // the network disappears *while* the PUT /edit is in-flight, the fetch
-            // is cancelled immediately — no "network unreachable" toast, just a
-            // silent fallback to an offline draft.
+            // Cancel dispatch or interrupt an in-flight PUT on disconnect.
             const controller = new AbortController();
             const abortOnOffline = () => controller.abort();
             let timer;
@@ -957,31 +953,23 @@ class GitDropdownUI {
                 this._prefetchCommits();
                 return true;
             } catch (e) {
-                // ── Network error or mid-commit disconnect → silent offline draft ─
-                // AbortError  = we aborted because the offline event fired
-                // TypeError   = browser-level network failure ("Failed to fetch")
-                // !onLine     = network dropped just before the check reached catch
-                const isNetworkFailure =
-                    controller.signal.aborted ||
-                    e.name === "AbortError" ||
-                    e instanceof TypeError ||
-                    this._isOffline();
-
-                if (isNetworkFailure && (!server || e.beforeDispatch)) {
-                    console.warn(
-                        "[GitDropdownUI] Network lost during commit — saving offline draft.",
-                        e
-                    );
-                    return saveOffline(!server);
-                } else {
-                    // Server-side error (4xx/5xx that wasn't caught above, or unexpected)
-                    console.error("[GitDropdownUI] commit server error:", e);
-                    this._showToast(
-                        _("Could not save this moment — the server returned an error."),
-                        "error"
-                    );
-                    return false;
-                }
+                // A failed intent write sent no PUT. Keep this queue slot until
+                // the local draft attempt finishes, even if we are still online.
+                if (e.beforeDispatch) return saveOffline();
+                if (
+                    !server &&
+                    (controller.signal.aborted ||
+                        e.name === "AbortError" ||
+                        e instanceof TypeError ||
+                        this._isOffline())
+                )
+                    return saveOffline(true);
+                console.error("[GitDropdownUI] commit server error:", e);
+                this._showToast(
+                    _("Could not save this moment — the server returned an error."),
+                    "error"
+                );
+                return false;
             } finally {
                 clearTimeout(timer);
                 window.removeEventListener("offline", abortOnOffline);

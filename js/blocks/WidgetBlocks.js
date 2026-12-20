@@ -236,13 +236,14 @@ function setupWidgetBlocks(activity) {
      * @param {Function} [onReady] - Optional callback run after assignment.
      * @param {Function} [onError] - Optional callback run when the widget could not be built.
      */
-    function _lazyLoadWidget(logo, widgetKey, modules, factory, onReady, onError) {
+    function _lazyLoadWidget(logo, widgetKey, modules, factory, onReady, onError, turtle) {
         const run = logo.runGeneration;
+        const generation = logo.turtles.ithTurtle(turtle).runGeneration;
         _lazyRequire(
             modules,
             () => {
                 if (logo[widgetKey] === "loading") logo[widgetKey] = null;
-                if (!_isCurrentRun(logo, run)) return;
+                if (!_isCurrentRun(logo, run, turtle, generation)) return;
                 try {
                     logo[widgetKey] = factory();
                     onReady?.();
@@ -252,7 +253,7 @@ function setupWidgetBlocks(activity) {
             },
             err => {
                 if (logo[widgetKey] === "loading") logo[widgetKey] = null;
-                if (_isCurrentRun(logo, run)) {
+                if (_isCurrentRun(logo, run, turtle, generation)) {
                     onError?.(err);
                     _widgetLoadFailed();
                 }
@@ -837,7 +838,8 @@ function setupWidgetBlocks(activity) {
                     ),
                     () => new MeterWidget(activity, blk, turtle),
                     resetFlag,
-                    resetFlag
+                    resetFlag,
+                    turtle
                 );
             };
 
@@ -920,7 +922,8 @@ function setupWidgetBlocks(activity) {
                     ),
                     () => new Oscilloscope(activity),
                     resetFlag,
-                    resetFlag
+                    resetFlag,
+                    turtle
                 );
             };
 
@@ -995,7 +998,10 @@ function setupWidgetBlocks(activity) {
                     _getWidgetDependencies(typeof ModeWidget !== "undefined" ? ModeWidget : null, [
                         "widgets/modewidget"
                     ]),
-                    () => new ModeWidget(activity)
+                    () => new ModeWidget(activity),
+                    undefined,
+                    undefined,
+                    turtle
                 );
             };
 
@@ -1084,7 +1090,8 @@ function setupWidgetBlocks(activity) {
                     ),
                     () => new ChordBuilderWidget(activity, { turtle }),
                     () => resetFlag(),
-                    cleanupOnError
+                    cleanupOnError,
+                    turtle
                 );
             };
 

@@ -1164,6 +1164,15 @@ describe("setupWidgetBlocks", () => {
                 expect(logo.Oscilloscope).toBeNull();
             });
 
+            it.each([0, 1])("checks the originating turtle when turtle %s restarts", target => {
+                activity.turtles.ithTurtle(0).runGeneration = 1;
+                activity.turtles.ithTurtle(1).runGeneration = 1;
+                runOscilloscopeListener();
+                activity.turtles.ithTurtle(target).runGeneration++;
+                loads[0].done();
+                expect(global.Oscilloscope).toHaveBeenCalledTimes(target === 0 ? 0 : 1);
+            });
+
             it("reports a failed load and leaves the oscilloscope mode", () => {
                 runOscilloscopeListener();
                 failLoad(loads[0]);

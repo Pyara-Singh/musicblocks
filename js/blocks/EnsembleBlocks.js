@@ -240,6 +240,10 @@ function setupEnsembleBlocks(activity) {
             } else {
                 const tur = activity.turtles.ithTurtle(targetTurtle);
 
+                logo.cancelInputRequests(targetTurtle);
+                tur._inputWork = [];
+                tur._inputHandlerContext = null;
+                tur._inputResumeToken = null;
                 tur.queue = [];
                 tur.parentFlowQueue = [];
                 tur.unhighlightQueue = [];
@@ -535,6 +539,7 @@ function setupEnsembleBlocks(activity) {
 
             const targetTurtle = getTargetTurtle(activity.turtles, args[0]);
             if (targetTurtle !== null) {
+                if (args[1] === null || args[1] === undefined) return;
                 const tur = activity.turtles.ithTurtle(targetTurtle);
                 const work = {
                     blk: args[1],

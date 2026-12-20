@@ -933,8 +933,7 @@ describe("ServerInterface", () => {
                 "/edit",
                 { repoName: "repo", key: "key", projectData: [], commitMessage: "Update" },
                 "PUT",
-                false,
-                true
+                false
             );
             expect(callback).toHaveBeenCalledWith(expect.objectContaining({ success }));
             if (success) {

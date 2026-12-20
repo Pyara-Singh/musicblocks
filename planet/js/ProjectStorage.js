@@ -340,8 +340,8 @@ class ProjectStorage {
      * @param {string} draftId   the draft's uuid
      * @param {string} status    new status string
      * @param {string} [sha]     GitHub commit SHA (set after successful sync)
-     * @returns {Promise<void>}
      * @param {object} [outcome] Confirmed attempt to reconcile in the backup.
+     * @returns {Promise<void>}
      */
     async updateDraftStatus(id, draftId, status, sha, outcome) {
         if (!this.data.Projects[id]) return;
@@ -494,6 +494,35 @@ class ProjectStorage {
         }
     }
 
+    // Keep the previous project snapshot without rolling a confirmed upload
+    // back to pending if the primary copy is later lost.
+    _applyBackupOutcome(existing, outcome) {
+        const drafts = existing.Projects?.[outcome.projectId]?.commitDrafts;
+        if (!Array.isArray(drafts)) return;
+        const index = drafts.findIndex(draft => {
+            if (draft.id !== outcome.id || draft.status !== "pending") return false;
+            if (draft.attemptId || !outcome.attemptId)
+                return draft.reconcileBeforeRetry && draft.attemptId === outcome.attemptId;
+            // A restored backup can predate the attempt. Only its independent
+            // replay marker can identify the upload in that case.
+            return (
+                outcome.replayKey && localStorage.getItem(outcome.replayKey) === outcome.attemptId
+            );
+        });
+        if (index < 0) return;
+        if (outcome.outcome === "remove") {
+            drafts.splice(index, 1);
+            return;
+        }
+        const draft = drafts[index];
+        delete draft.reconcileBeforeRetry;
+        delete draft.attemptId;
+        if (outcome.outcome === "synced") {
+            draft.status = "synced";
+            draft.sha = outcome.sha || null;
+        }
+    }
+
     async save(outcome) {
         const run = this._saveQueue.then(async () => {
             this._saveInProgress = true;
@@ -516,30 +545,8 @@ class ProjectStorage {
                     }
                 }
                 if (existing !== null) {
-                    // Keep the prior project snapshot, but never roll a confirmed
-                    // attempt back to an in-flight upload during backup recovery.
-                    const drafts = outcome && existing?.Projects?.[outcome.projectId]?.commitDrafts;
-                    const index = Array.isArray(drafts)
-                        ? drafts.findIndex(
-                              d =>
-                                  d.id === outcome.id &&
-                                  d.attemptId === outcome.attemptId &&
-                                  d.status === "pending" &&
-                                  d.reconcileBeforeRetry
-                          )
-                        : -1;
-                    if (index >= 0 && outcome.outcome !== "pending") {
-                        if (outcome.outcome === "remove") drafts.splice(index, 1);
-                        else {
-                            const draft = drafts[index];
-                            delete draft.reconcileBeforeRetry;
-                            delete draft.attemptId;
-                            if (outcome.outcome === "synced") {
-                                draft.status = "synced";
-                                draft.sha = outcome.sha || null;
-                            }
-                        }
-                    }
+                    if (outcome && outcome.outcome !== "pending")
+                        this._applyBackupOutcome(existing, outcome);
                     await this.set(this.BackupStorageKey, existing);
                 }
 

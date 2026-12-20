@@ -353,6 +353,46 @@ describe("OfflineCommitManager", () => {
         expect(server.editProject).not.toHaveBeenCalled();
     });
 
+    test.each(["receipt", "reconciliation"])(
+        "a second restore cannot replay a draft confirmed by %s",
+        async confirmation => {
+            const store = new ProjectStorage({});
+            const records = new Map();
+            store.LocalStorage = {
+                getItem: async key => records.get(key) ?? null,
+                setItem: async (key, value) => records.set(key, value)
+            };
+            const draft = { id: "a", status: "pending", data: "A" };
+            const receipt = { id: "a", attemptId: "attempt-a", outcome: "synced", sha: "sha-a" };
+            const marker = manager._replayKey("p1", draft);
+            const key = manager._receiptKey("p1", receipt);
+            localStorage.setItem(marker, receipt.attemptId);
+            if (confirmation === "receipt") localStorage.setItem(key, JSON.stringify(receipt));
+            else {
+                server.reconcileEditProject = jest.fn((repo, data, cb) =>
+                    cb({ success: true, sha: receipt.sha })
+                );
+                jest.spyOn(manager, "refreshCache").mockResolvedValue();
+            }
+            await store.set(store.BackupStorageKey, {
+                Projects: { p1: { commitDrafts: [draft] } }
+            });
+            manager.storage = store;
+            await store.restore();
+            await manager.syncPending("p1", "repo", "key");
+            expect(localStorage.getItem(marker)).toBeNull();
+            expect(localStorage.getItem(key)).toBeNull();
+
+            records.delete(store.LocalStorageKey);
+            await store.restore();
+            expect(store.data.Projects.p1.commitDrafts).toEqual([
+                { ...draft, status: "synced", sha: "sha-a" }
+            ]);
+            await manager.syncPending("p1", "repo", "key");
+            expect(server.editProject).not.toHaveBeenCalled();
+        }
+    );
+
     test("retains the replay marker when saving a confirmed outcome fails", async () => {
         const draft = { id: "a", attemptId: "attempt-a", status: "synced", sha: "sha-a" };
         localStorage.setItem(manager._replayKey("p1", draft), draft.attemptId);
@@ -367,7 +407,9 @@ describe("OfflineCommitManager", () => {
         await new Promise(resolve => setTimeout(resolve, 0));
         const online = jest.spyOn(navigator, "onLine", "get").mockReturnValue(false);
         try {
-            await manager.dispatchOnline("p1", "A", "first", 1, async () => ({ skipped: true }));
+            const send = jest.fn();
+            await manager.dispatchOnline("p1", "A", "first", 1, send);
+            expect(send).not.toHaveBeenCalled();
             await new Promise(resolve => setTimeout(resolve, 0));
             expect(server.editProject).not.toHaveBeenCalled();
             const draft = storage.data.Projects.p1.commitDrafts[0];
@@ -1598,18 +1640,21 @@ describe("OfflineCommitManager", () => {
             expect(storage.updateDraftStatus).not.toHaveBeenCalled();
         });
 
-        test("syncPending prevents concurrent syncs on the same project", async () => {
-            manager._syncingProjects.p1 = true;
-
-            const res = await manager.syncPending(
-                "p1",
-                "my-jazz-project-12345678",
-                "hashed-key-p1"
+        test("concurrent syncs for one project upload its draft only once", async () => {
+            await manager.saveDraft("p1", "A", "first");
+            jest.spyOn(manager, "refreshCache").mockResolvedValue();
+            server.editProject.mockImplementation((repo, key, data, message, callback) =>
+                callback({ success: true })
             );
-
-            expect(res.success).toBe(false);
-            expect(res.error).toBe("sync_in_progress");
-            expect(server.editProject).not.toHaveBeenCalled();
+            const results = await Promise.all([
+                manager.syncPending("p1"),
+                manager.syncPending("p1")
+            ]);
+            expect(results).toEqual([
+                { success: true, synced: 1 },
+                { success: true, synced: 0 }
+            ]);
+            expect(server.editProject).toHaveBeenCalledTimes(1);
         });
     });
 

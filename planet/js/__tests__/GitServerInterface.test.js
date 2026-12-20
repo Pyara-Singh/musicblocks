@@ -108,8 +108,7 @@ describe("ServerInterface - Git Endpoints & Integration", () => {
                     commitMessage: "Added intro"
                 },
                 "PUT",
-                false,
-                true
+                false
             );
 
             expect(mockCacheManager.cacheProject).toHaveBeenCalledWith("test-org/my-song", null);
@@ -156,30 +155,19 @@ describe("ServerInterface - Git Endpoints & Integration", () => {
             }
         });
 
-        test.each([
-            [new TypeError("connection lost"), true, true],
-            [new DOMException("aborted", "AbortError"), true, true],
-            [new Error("unreadable body"), true, false],
-            [new TypeError("connection lost"), false, false]
-        ])(
-            "preserves transport uncertainty for non-edit requests: %s %s",
-            async (error, connectionErrors, uncertain) => {
-                const originalFetch = global.fetch;
-                global.fetch = jest.fn().mockResolvedValue({
-                    ok: false,
-                    status: 500,
-                    text: () => Promise.reject(error)
-                });
-                try {
-                    const result = await server._post("/other", {}, "PUT", false, connectionErrors);
-                    expect(result).toEqual(
-                        uncertain ? { ...server.ConnectionFailureData, uncertain: true } : null
-                    );
-                } finally {
-                    global.fetch = originalFetch;
-                }
+        test("returns null if a non-edit error response cannot be read", async () => {
+            const originalFetch = global.fetch;
+            global.fetch = jest.fn().mockResolvedValue({
+                ok: false,
+                status: 500,
+                text: () => Promise.reject(new TypeError("connection lost"))
+            });
+            try {
+                await expect(server._post("/like", {})).resolves.toBeNull();
+            } finally {
+                global.fetch = originalFetch;
             }
-        );
+        });
 
         test.each(
             [400, 403, 404, 401, 500, 502].flatMap(status => [
@@ -197,7 +185,7 @@ describe("ServerInterface - Git Endpoints & Integration", () => {
                 .fn()
                 .mockResolvedValue({ ok: false, status, text: async () => JSON.stringify(body) });
             try {
-                const result = await server._post("/edit", {}, "PUT", false, true);
+                const result = await server._post("/edit", {}, "PUT");
                 expect(result).toEqual({
                     success: false,
                     status,

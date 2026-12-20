@@ -798,81 +798,55 @@ class GitDropdownUI {
         const offlineManager = this.activity?.planet?.planet?.OfflineCommitManager;
         this._saveSequence = Math.max(Date.now(), this._saveSequence + 1);
         const saveOrder = offlineManager?.reserveSave?.() ?? this._saveSequence;
-        let projectData = [];
+        let projectData;
         let savedHash;
         try {
             const exported = snapshot ? snapshot.exported : this.activity.prepareExport();
-            if (exported) {
-                projectData = JSON.parse(exported);
-                savedHash = this._simpleHash(exported);
-            }
-        } catch (_) {
-            // Dirty checking is best-effort.
+            projectData = JSON.parse(exported);
+            if (!projectData || typeof projectData !== "object")
+                throw new Error("Invalid project export");
+            savedHash = this._simpleHash(exported);
+        } catch (error) {
+            if (typeof ErrorHandler !== "undefined")
+                ErrorHandler.recoverable(error, { operation: "gitExportSnapshot" });
+            this._showToast(_("Could not export this project. Please try saving again."), "error");
+            return false;
         }
         const projectId = this._getProjectGitData()?.projectId;
         const server = projectId ? offlineManager?.server : undefined;
         const thumbnail = this._getThumbnail();
 
-        // ── Step 1: instant offline check ────────────────────────────────────
-        // navigator.onLine is updated synchronously by the browser when the
-        // OS network interface changes — no fetch needed, no waiting.
-        // If the device has no network right now, skip straight to offline draft.
-        if (this._isOffline()) {
-            if (server?.commitProject) {
-                // Register before crossing an asynchronous boundary. Use the same
-                // server directly so bridge delays/timeouts cannot release the queue early.
-                return offlineManager
-                    ._queueProjectOperation(
-                        projectId,
-                        () =>
-                            this._saveOfflineDraft(
-                                repoName,
-                                hashedKey,
-                                projectData,
-                                commitMessage,
-                                projectId,
-                                savedHash,
-                                saveOrder,
-                                false,
-                                server
-                            ),
-                        true
-                    )
-                    .catch(error => {
-                        if (typeof ErrorHandler !== "undefined")
-                            ErrorHandler.recoverable(error, { operation: "gitOfflineDraftQueue" });
-                        this._showToast(
-                            _("Could not save this moment — the server returned an error."),
-                            "error"
-                        );
-                        return false;
-                    });
-            }
-            return this._saveOfflineDraft(
+        const saveOffline = (uncertain = false) =>
+            this._saveOfflineDraft(
                 repoName,
                 hashedKey,
                 projectData,
                 commitMessage,
                 projectId,
                 savedHash,
-                saveOrder
+                saveOrder,
+                uncertain,
+                server
             );
+
+        if (this._isOffline()) {
+            if (!server?.commitProject) return saveOffline();
+            // Reserve a queue slot before reconnect can start another save.
+            return offlineManager
+                ._queueProjectOperation(projectId, saveOffline, true)
+                .catch(error => {
+                    if (typeof ErrorHandler !== "undefined")
+                        ErrorHandler.recoverable(error, { operation: "gitOfflineDraftQueue" });
+                    this._showToast(
+                        _("Could not save this moment — the server returned an error."),
+                        "error"
+                    );
+                    return false;
+                });
         }
 
         const save = async () => {
-            if (this._isOffline()) {
-                return this._saveOfflineDraft(
-                    repoName,
-                    hashedKey,
-                    projectData,
-                    commitMessage,
-                    projectId,
-                    savedHash,
-                    saveOrder,
-                    false,
-                    server
-                );
-            }
+            if (this._isOffline()) return saveOffline();
             // ── Step 2: attempt the commit, abort instantly if network drops ──────
             // Wire an AbortController to the browser "offline" event so that if
             // the network disappears *while* the PUT /edit is in-flight, the fetch
@@ -998,17 +972,7 @@ class GitDropdownUI {
                         "[GitDropdownUI] Network lost during commit — saving offline draft.",
                         e
                     );
-                    return this._saveOfflineDraft(
-                        repoName,
-                        hashedKey,
-                        projectData,
-                        commitMessage,
-                        projectId,
-                        savedHash,
-                        saveOrder,
-                        !server,
-                        server
-                    );
+                    return saveOffline(!server);
                 } else {
                     // Server-side error (4xx/5xx that wasn't caught above, or unexpected)
                     console.error("[GitDropdownUI] commit server error:", e);
@@ -1031,17 +995,7 @@ class GitDropdownUI {
                 !this._isOffline()
             )
                 throw error;
-            return this._saveOfflineDraft(
-                repoName,
-                hashedKey,
-                projectData,
-                commitMessage,
-                projectId,
-                savedHash,
-                saveOrder,
-                false,
-                server
-            );
+            return saveOffline();
         };
         try {
             return await offlineManager.commitAfterPending(
@@ -1947,6 +1901,7 @@ class GitDropdownUI {
     }
 
     async _clearChanges(commitTarget, commitMessage) {
+        const openedProjectId = this._getProjectGitData()?.projectId;
         const { frame, widget, cleanup } = this._buildSystemDialog(_("Undo Your Changes"));
         this._centerFrame(frame);
 
@@ -1983,10 +1938,10 @@ class GitDropdownUI {
 
         btnSave.addEventListener("click", async () => {
             cleanup();
+            if (!this._isOpenProject(openedProjectId)) return;
             const repoName = this._getRepoName();
             if (repoName) {
                 const defaultMsg = this._defaultCommitMessage();
-                const projectId = this._getProjectGitData()?.projectId;
                 const userMsg = await window.MBDialog.prompt({
                     title: _("Mark This Moment"),
                     message: _("Describe your changes before going back:"),
@@ -1994,7 +1949,7 @@ class GitDropdownUI {
                     okText: _("Mark & Go Back"),
                     cancelText: _("Cancel")
                 });
-                if (userMsg === null || !this._isOpenProject(projectId)) return;
+                if (userMsg === null || !this._isOpenProject(openedProjectId)) return;
                 await this._saveBeforeRestore(
                     commitTarget,
                     commitMessage,
@@ -2007,6 +1962,7 @@ class GitDropdownUI {
 
         btnDiscard.addEventListener("click", async () => {
             cleanup();
+            if (!this._isOpenProject(openedProjectId)) return;
             await this._restoreCommit(commitTarget, commitMessage);
         });
 
@@ -2015,6 +1971,135 @@ class GitDropdownUI {
         actions.appendChild(btnCancel);
         widget.appendChild(msgEl);
         widget.appendChild(actions);
+    }
+
+    /**
+     * Resolves the Blocks constructor so Git preflight reuses the loader's
+     * shared record-classification, index-range, and cycle checks.
+     *
+     * @returns {Function|null} The Blocks class, or null if unavailable.
+     */
+    _getBlocksClass() {
+        if (
+            this.activity &&
+            this.activity.blocks &&
+            this.activity.blocks.constructor &&
+            typeof this.activity.blocks.constructor.hasCycle === "function"
+        ) {
+            return this.activity.blocks.constructor;
+        }
+        return typeof Blocks !== "undefined"
+            ? Blocks
+            : typeof window !== "undefined" && window.Blocks
+              ? window.Blocks
+              : typeof module !== "undefined" && module.exports && typeof require === "function"
+                ? require("./blocks")
+                : null;
+    }
+
+    /**
+     * Delegates circular-connection detection to the block loader's Blocks.hasCycle().
+     *
+     * @param {Array} blockObjs - Validated loadable block tuples.
+     * @param {Object} [options] - Optional cycle-check flags.
+     * @returns {boolean} True when circular connections are detected.
+     */
+    _hasBlockCycle(blockObjs, options) {
+        if (
+            this.activity &&
+            this.activity.blocks &&
+            typeof this.activity.blocks.hasCycle === "function"
+        ) {
+            return this.activity.blocks.hasCycle(blockObjs, options);
+        }
+        const BlocksClass = this._getBlocksClass();
+        if (BlocksClass && typeof BlocksClass.hasCycle === "function") {
+            return BlocksClass.hasCycle(blockObjs, options);
+        }
+        return false;
+    }
+
+    /**
+     * Validates that a parsed project payload matches the block-list array
+     * shape expected by blocks.loadNewBlocks(), has valid dock-target indices,
+     * and contains no circular connections before tearing down the workspace.
+     * Uses the loader's shared legacy metadata / playbackQueue classification
+     * so malformed records after a valid block are rejected instead of stripped.
+     *
+     * @param {*} data - Parsed project payload.
+     * @returns {boolean} True when data is valid for blocks.loadNewBlocks().
+     */
+    _isValidProjectData(data) {
+        if (!Array.isArray(data)) {
+            return false;
+        }
+        for (let i = 0; i < data.length; i++) {
+            if (!Array.isArray(data[i]) || data[i].length < 2) {
+                return false;
+            }
+        }
+        if (data.length === 0) {
+            return true;
+        }
+
+        const BlocksClass = this._getBlocksClass();
+        const isPlaybackQueue = entry =>
+            BlocksClass && typeof BlocksClass.isPlaybackQueueEntry === "function"
+                ? BlocksClass.isPlaybackQueueEntry(entry)
+                : Array.isArray(entry) &&
+                  entry.length >= 3 &&
+                  typeof entry[1] === "number" &&
+                  Array.isArray(entry[2]);
+        const isLegacyMetadata = entry =>
+            BlocksClass && typeof BlocksClass.isLegacyMetadataEntry === "function"
+                ? BlocksClass.isLegacyMetadataEntry(entry)
+                : Array.isArray(entry) &&
+                  entry.length >= 5 &&
+                  (Array.isArray(entry[1]) ? entry[1][0] : entry[1]) === "_saved_font_scale" &&
+                  (typeof entry[4] !== "object" || entry[4] === null);
+
+        let end = data.length;
+        for (let i = 0; i < end; i++) {
+            if (isPlaybackQueue(data[i])) {
+                for (let j = i; j < end; j++) {
+                    if (!isPlaybackQueue(data[j]) && !isLegacyMetadata(data[j])) {
+                        return false;
+                    }
+                }
+                end = i;
+                break;
+            }
+        }
+        while (end > 0 && isLegacyMetadata(data[end - 1])) {
+            end--;
+        }
+        if (end === 0) {
+            return false;
+        }
+        for (let i = 0; i < end; i++) {
+            if (!Array.isArray(data[i][4])) {
+                return false;
+            }
+        }
+        const retained = data.slice(0, end);
+        if (
+            BlocksClass &&
+            typeof BlocksClass.findIncompleteLegacyRecord === "function" &&
+            BlocksClass.findIncompleteLegacyRecord(retained) !== null
+        ) {
+            return false;
+        }
+        if (
+            BlocksClass &&
+            typeof BlocksClass.findOutOfRangeConnection === "function" &&
+            BlocksClass.findOutOfRangeConnection(retained, { ignoreRepairedParents: true }) !== null
+        ) {
+            return false;
+        }
+        if (this._hasBlockCycle(retained, { ignoreRepairedParents: true })) {
+            return false;
+        }
+        return true;
     }
 
     async _restoreCommit(commitTarget, commitMessage, snapshot = this._captureWorkspace()) {
@@ -2074,7 +2159,7 @@ class GitDropdownUI {
 
             const parsedProjectData =
                 typeof projectData === "string" ? JSON.parse(projectData) : projectData;
-            if (!Array.isArray(parsedProjectData)) {
+            if (!this._isValidProjectData(parsedProjectData)) {
                 throw new Error("Could not find valid project data for this saved moment.");
             }
 

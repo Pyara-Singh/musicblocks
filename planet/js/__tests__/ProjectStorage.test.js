@@ -110,6 +110,26 @@ describe("ProjectStorage", () => {
     });
 
     describe("save()", () => {
+        it("leaves an older backup alone when another attempt owns the replay marker", async () => {
+            const draft = { id: "a", status: "pending" };
+            const original = { Projects: { p: { commitDrafts: [draft] } } };
+            await storage.set(storage.LocalStorageKey, original);
+            const replayKey = "mbGitReplay:p:a";
+            localStorage.setItem(replayKey, "other");
+            try {
+                await storage.save({
+                    projectId: "p",
+                    id: "a",
+                    outcome: "synced",
+                    attemptId: "first",
+                    replayKey
+                });
+                expect(await storage.get(storage.BackupStorageKey)).toEqual(original);
+            } finally {
+                localStorage.removeItem(replayKey);
+            }
+        });
+
         test.each(["retry", "remove", "synced"])(
             "backup retains a known %s outcome only for its attempt",
             async outcome => {

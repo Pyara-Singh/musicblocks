@@ -259,7 +259,8 @@ class ServerInterface {
                     : typeof data?.message === "string" && data.message
                       ? data.message
                       : `HTTP_${status}`,
-            // These are validation/ownership failures before the backend writes.
+            // /edit checks ownership (including a missing repo, 404) before
+            // writing. Failures in the write itself surface as 500.
             ...([400, 401, 403, 404].includes(status) ? {} : { uncertain: true })
         });
         let data;
@@ -290,10 +291,9 @@ class ServerInterface {
      * @param {Object}         body
      * @param {"POST"|"PUT"}   method
      * @param {boolean}        [withTimeout=false] Apply the request deadline.
-     * @param {boolean}        [connectionErrors=false] Preserve connection failures for offline fallback.
      * @returns {Promise<any|null>}
      */
-    async _post(path, body, method = "POST", withTimeout = false, connectionErrors = false) {
+    async _post(path, body, method = "POST", withTimeout = false) {
         const controller = withTimeout ? new AbortController() : null;
         const timer = controller ? setTimeout(() => controller.abort(), this.RequestTimeout) : null;
         const isEdit = path === "/edit" && method === "PUT";
@@ -309,37 +309,18 @@ class ServerInterface {
             });
             if (isEdit) return await this.readEditResponse(res);
             if (!res.ok) {
-                let text;
-                try {
-                    text = await res.text();
-                } catch (error) {
-                    if (
-                        connectionErrors &&
-                        (error instanceof TypeError || error.name === "AbortError")
-                    ) {
-                        throw error;
-                    }
-                    text = "";
-                }
+                const text = await res.text().catch(() => "");
                 console.warn(`[ServerInterface] ${method} ${path} → HTTP ${res.status}`, text);
-                let data;
                 try {
-                    data = JSON.parse(text);
+                    return JSON.parse(text);
                 } catch (_) {
-                    data = null;
+                    return null;
                 }
-                return data;
             }
             return await res.json();
         } catch (err) {
             console.error(`[ServerInterface] ${method} ${path} failed:`, err);
-            if (
-                isEdit ||
-                (connectionErrors && (err instanceof TypeError || err.name === "AbortError"))
-            ) {
-                return { ...this.ConnectionFailureData, uncertain: true };
-            }
-            return null;
+            return isEdit ? { ...this.ConnectionFailureData, uncertain: true } : null;
         } finally {
             if (timer) clearTimeout(timer);
         }
@@ -1005,8 +986,7 @@ class ServerInterface {
                 "/edit",
                 { repoName, key, projectData, commitMessage },
                 "PUT",
-                withTimeout,
-                true
+                withTimeout
             );
 
             if (!response || response.error || response.success === false) {

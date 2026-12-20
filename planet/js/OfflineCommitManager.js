@@ -43,8 +43,7 @@ class OfflineCommitManager {
         this.storage = projectStorage;
         this.server = serverInterface;
 
-        // Per-project sync lock map — prevents concurrent syncPending for the same project
-        this._syncingProjects = {};
+        // Replay and foreground saves share a single queue per project.
         this._projectOperations = new Map();
         this._saveSequence = 0;
         this._draftOrders = new Map();
@@ -459,15 +458,7 @@ class OfflineCommitManager {
         return { saved: true };
     }
 
-    /**
-     * Syncs all pending drafts for a project to GitHub, oldest-first.
-     * Stops at the first failure. Per-project lock prevents concurrent calls.
-     *
-     * @param {string}   projectId
-     * @param {string}   repoName    GitHub repo slug (real, not placeholder)
-     * @param {string}   hashedKey   ownership key
-     * @returns {Promise<{ success: boolean, synced: number, error?: string }>}
-     */
+    // A failed status write blocks uploads but must still allow local drafts.
     async _queueProjectOperation(projectId, operation, localOnly = false) {
         const previous = this._projectOperations.get(projectId) || Promise.resolve();
         const current = previous
@@ -538,9 +529,6 @@ class OfflineCommitManager {
         if (pending) {
             const key = this._receiptKey(projectId, pending);
             receipts.set(key, { ...receipts.get(key), receipt: pending });
-        } else if (this._pendingStatusWrites.has(projectId) && !receipts.size) {
-            await this.storage.save();
-            this._pendingStatusWrites.delete(projectId);
         }
         for (const { key, raw, receipt } of receipts.values()) {
             const drafts = this.storage.data?.Projects?.[projectId]?.commitDrafts;
@@ -576,7 +564,11 @@ class OfflineCommitManager {
                 }
             }
             this._pendingStatusWrites.set(projectId, receipt);
-            await this.storage.save({ ...receipt, projectId });
+            await this.storage.save({
+                ...receipt,
+                projectId,
+                replayKey: this._replayKey(projectId, receipt)
+            });
             this._pendingStatusWrites.delete(projectId);
             this._clearReplay(projectId, receipt);
             if (key && raw) {
@@ -674,7 +666,7 @@ class OfflineCommitManager {
             throw new Error("Project changed before upload");
         }
         let result;
-        if (this.isOnline) {
+        if (this.isOnline && navigator.onLine !== false) {
             try {
                 result = await send();
             } catch (_) {
@@ -725,6 +717,7 @@ class OfflineCommitManager {
             projectId,
             id: draft.id,
             attemptId: draft.attemptId,
+            replayKey: this._replayKey(projectId, draft),
             outcome,
             sha: draft.sha
         };
@@ -754,8 +747,13 @@ class OfflineCommitManager {
         }
     }
 
-    // Capture the older drafts when the save is requested. Drafts made later
-    // must stay after this snapshot, rather than being overtaken by it.
+    // Include earlier requests that fell back to a draft while this operation waited.
+    _includeEarlierDrafts(projectId, pending, order) {
+        for (const id of this._pendingDraftIds(projectId)) {
+            if (this._draftOrders.get(id) < order) pending.add(id);
+        }
+    }
+
     async commitAfterPending(
         projectId,
         repoName,
@@ -766,9 +764,7 @@ class OfflineCommitManager {
     ) {
         const pending = this._pendingDraftIds(projectId);
         return this._queueProjectOperation(projectId, async () => {
-            for (const id of this._pendingDraftIds(projectId)) {
-                if (this._draftOrders.has(id) && this._draftOrders.get(id) < order) pending.add(id);
-            }
+            this._includeEarlierDrafts(projectId, pending, order);
             if (pending.size > 0) {
                 let result;
                 try {
@@ -802,21 +798,12 @@ class OfflineCommitManager {
         const order = this.reserveSave();
         const pending = this._pendingDraftIds(projectId);
         return this._queueProjectOperation(projectId, () => {
-            for (const id of this._pendingDraftIds(projectId)) {
-                if (this._draftOrders.has(id) && this._draftOrders.get(id) < order) pending.add(id);
-            }
+            this._includeEarlierDrafts(projectId, pending, order);
             return this._syncPending(projectId, repoName, hashedKey, pending);
         });
     }
 
     async _syncPending(projectId, repoName, hashedKey, pending) {
-        if (this._syncingProjects[projectId]) {
-            console.debug(
-                `[OfflineCommitManager] Sync already in progress for project ${projectId}, skipping.`
-            );
-            return { success: false, error: "sync_in_progress" };
-        }
-
         // Fall back to GitRepoData if explicit values not provided
         const gitData = this.storage.data?.Projects?.[projectId]?.GitRepoData;
         const repo = repoName || gitData?.repoName;
@@ -833,9 +820,7 @@ class OfflineCommitManager {
             return { success: false, error: "missing_or_pending_key" };
         }
 
-        this._syncingProjects[projectId] = true;
         let syncedCount = 0;
-        let changedCount = 0;
 
         try {
             const project = this.storage.data?.Projects?.[projectId];
@@ -947,10 +932,9 @@ class OfflineCommitManager {
                 this._historyRequests?.delete(projectId);
                 draft.status = "synced";
                 if (result.sha) draft.sha = result.sha;
-                changedCount++;
+                syncedCount++;
                 this._draftOrders.delete(draft.id);
                 await this._persistOutcome(projectId, draft, "synced");
-                syncedCount++;
                 console.debug(
                     `[OfflineCommitManager] Synced draft ${draft.id} (${syncedCount}/${drafts.length})`
                 );
@@ -962,10 +946,10 @@ class OfflineCommitManager {
 
             return { success: true, synced: syncedCount };
         } catch (error) {
-            if (changedCount > 0) {
+            if (syncedCount > 0) {
                 try {
                     window.parent?.postMessage(
-                        { type: "MB_SYNC_COMPLETE", synced: changedCount },
+                        { type: "MB_SYNC_COMPLETE", synced: syncedCount },
                         "*"
                     );
                 } catch (_) {
@@ -973,8 +957,6 @@ class OfflineCommitManager {
                 }
             }
             throw error;
-        } finally {
-            this._syncingProjects[projectId] = false;
         }
     }
 

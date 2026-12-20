@@ -549,8 +549,11 @@ class OfflineCommitManager {
                 d =>
                     d.id === receipt.id &&
                     d.status === "pending" &&
-                    d.reconcileBeforeRetry &&
-                    d.attemptId === receipt.attemptId
+                    ((d.reconcileBeforeRetry && d.attemptId === receipt.attemptId) ||
+                        (!d.attemptId &&
+                            receipt.attemptId &&
+                            localStorage.getItem(this._replayKey(projectId, d)) ===
+                                receipt.attemptId))
             );
             // Another tab may still restore the matching intent. Retain its
             // receipt until that attempt is present, or this tab must flush it.
@@ -742,7 +745,6 @@ class OfflineCommitManager {
         } catch (error) {
             try {
                 localStorage.setItem(this._receiptKey(projectId, receipt), JSON.stringify(receipt));
-                this._clearReplay(projectId, draft);
                 if (online) return true;
             } catch (_) {
                 // Keep the in-memory persistence barrier if both stores fail.
@@ -876,7 +878,7 @@ class OfflineCommitManager {
                         }
                         throw error;
                     }
-                    if (!this.isOnline) {
+                    if (!this.isOnline || navigator.onLine === false) {
                         delete draft.reconcileBeforeRetry;
                         await this._persistOutcome(projectId, draft, "retry");
                         return {

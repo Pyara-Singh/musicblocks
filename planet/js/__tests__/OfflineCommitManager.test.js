@@ -338,6 +338,51 @@ describe("OfflineCommitManager", () => {
         expect(postedMessages.some(message => message.type === "MB_SYNC_COMPLETE")).toBe(false);
     });
 
+    test("applies a saved receipt to a restored backup only when its replay marker matches", async () => {
+        const draft = { id: "restored", status: "pending", data: "A" };
+        storage.data.Projects.p1.commitDrafts = [draft];
+        const receipt = { ...draft, attemptId: "saved-attempt", outcome: "synced", sha: "sha-A" };
+        localStorage.setItem(manager._replayKey("p1", draft), "different-attempt");
+        localStorage.setItem(manager._receiptKey("p1", receipt), JSON.stringify(receipt));
+        await manager._flushSaveStatus("p1");
+        expect(draft.status).toBe("pending");
+        localStorage.setItem(manager._replayKey("p1", draft), "saved-attempt");
+        await manager._flushSaveStatus("p1");
+        expect(draft.status).toBe("synced");
+        expect(draft.sha).toBe("sha-A");
+        expect(server.editProject).not.toHaveBeenCalled();
+    });
+
+    test("retains the replay marker when saving a confirmed outcome fails", async () => {
+        const draft = { id: "a", attemptId: "attempt-a", status: "synced", sha: "sha-a" };
+        localStorage.setItem(manager._replayKey("p1", draft), draft.attemptId);
+        storage.updateDraftStatus.mockRejectedValueOnce(new Error("backup write failed"));
+        await expect(manager._persistOutcome("p1", draft, "synced")).rejects.toThrow(
+            "backup write failed"
+        );
+        expect(localStorage.getItem(manager._replayKey("p1", draft))).toBe("attempt-a");
+    });
+
+    test("keeps a skipped save retryable when navigator goes offline during persistence", async () => {
+        await new Promise(resolve => setTimeout(resolve, 0));
+        const online = jest.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+        try {
+            await manager.dispatchOnline("p1", "A", "first", 1, async () => ({ skipped: true }));
+            await new Promise(resolve => setTimeout(resolve, 0));
+            expect(server.editProject).not.toHaveBeenCalled();
+            const draft = storage.data.Projects.p1.commitDrafts[0];
+            expect(draft.reconcileBeforeRetry).toBeUndefined();
+            online.mockReturnValue(true);
+            server.editProject.mockImplementation((repo, key, data, message, cb) =>
+                cb({ success: true })
+            );
+            await manager.syncPending("p1", "repo", "key");
+            expect(server.editProject).toHaveBeenCalledTimes(1);
+        } finally {
+            online.mockRestore();
+        }
+    });
+
     test.each(["project", "intent"])(
         "does not claim a skipped save if its %s disappears during persistence",
         async removed => {

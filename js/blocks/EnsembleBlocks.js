@@ -535,7 +535,15 @@ function setupEnsembleBlocks(activity) {
 
             const targetTurtle = getTargetTurtle(activity.turtles, args[0]);
             if (targetTurtle !== null) {
-                logo.runFromBlock(logo, targetTurtle, args[1], isflow, receivedArg);
+                const tur = activity.turtles.ithTurtle(targetTurtle);
+                const work = {
+                    blk: args[1],
+                    flow: isflow,
+                    arg: receivedArg,
+                    independent: true
+                };
+                if (tur._inputHandlerContext) (tur._inputWork ??= []).push(work);
+                else logo.runFromBlock(logo, targetTurtle, args[1], isflow, receivedArg);
             } else {
                 if (_THIS_IS_MUSIC_BLOCKS_) {
                     activity.errorMsg(_("Cannot find mouse") + " " + args[0], blk);

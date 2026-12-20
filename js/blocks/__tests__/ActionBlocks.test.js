@@ -995,6 +995,27 @@ describe("ActionBlocks", () => {
     });
 
     describe("ListenBlock - tur.running branch (line 1082-1096)", () => {
+        test.each(["calculation", "counting"])(
+            "keeps %s broadcasts synchronous inside Input work",
+            mode => {
+                logo.actions.testAction = 22;
+                const tur = {
+                    running: true,
+                    calculating: mode === "calculation" ? 1 : 0,
+                    singer: { justCounting: mode === "counting" ? [1] : [] },
+                    _inputHandlerContext: {},
+                    _inputWork: [],
+                    queue: [],
+                    parentFlowQueue: []
+                };
+                activity.turtles.ithTurtle = jest.fn(() => tur);
+                activity.registeredBlocks.listen.flow(["event", "testAction"], logo, 0, 10);
+                logo.setTurtleListener.mock.calls[0][2]({});
+                expect(tur._inputWork).toEqual([]);
+                expect(tur.queue).toHaveLength(1);
+                expect(tur.queue[0].child).toBe(22);
+            }
+        );
         test("defers the listener while the final input or its first handler is pending", () => {
             logo.actions.testAction = 22;
             const tur = {

@@ -339,6 +339,7 @@ describe("setupWidgetBlocks", () => {
     beforeEach(() => {
         activity = createMockActivity();
         logo = createMockLogo();
+        logo.turtles = activity.turtles;
         global.SampleWidget.mockClear();
         global.AIDebuggerWidget.mockClear();
         global.instrumentsEffects[0] = {};
@@ -1082,6 +1083,15 @@ describe("setupWidgetBlocks", () => {
 
             expect(logo.runFromBlockNow).not.toHaveBeenCalled();
             expect(logo.temperament).not.toBe("loading");
+        });
+
+        it.each([0, 1])("scopes lazy continuations when turtle %s restarts", target => {
+            activity.turtles.ithTurtle(0).runGeneration = 1;
+            activity.turtles.ithTurtle(1).runGeneration = 1;
+            runTemperament("pending");
+            activity.turtles.ithTurtle(target).runGeneration++;
+            loads[0].done();
+            expect(logo.runFromBlockNow).toHaveBeenCalledTimes(target === 0 ? 0 : 1);
         });
 
         it("resumes only the block run again after a stop while loading", () => {

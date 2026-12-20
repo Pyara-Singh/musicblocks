@@ -1065,10 +1065,11 @@ function setupActionBlocks(activity) {
                     const handler = tur._inputHandlerContext;
                     // Keep events in order until Input and its deferred handlers finish.
                     if (
-                        waitingForInput ||
-                        tur._inputResumeToken ||
-                        handler ||
-                        tur._inputWork?.length
+                        !(tur.calculating > 0 || tur.singer?.justCounting?.length > 0) &&
+                        (waitingForInput ||
+                            tur._inputResumeToken ||
+                            handler ||
+                            tur._inputWork?.length)
                     ) {
                         (tur._inputWork ??= []).push({
                             blk: logo.actions[args[1]],

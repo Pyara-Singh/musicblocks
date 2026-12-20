@@ -145,10 +145,16 @@ function setupWidgetBlocks(activity) {
      *
      * @param {object} logo - The logo object.
      * @param {number} run - The run generation recorded when the load started.
+     * @param {number} turtle - Requesting turtle, when resuming a flow.
+     * @param {number} generation - That turtle's generation when loading started.
      * @returns {boolean} True if that run is still playing.
      */
-    function _isCurrentRun(logo, run) {
-        return run === logo.runGeneration && !logo.stopTurtle;
+    function _isCurrentRun(logo, run, turtle, generation) {
+        return (
+            run === logo.runGeneration &&
+            !logo.stopTurtle &&
+            (turtle === undefined || logo.turtles.ithTurtle(turtle).runGeneration === generation)
+        );
     }
 
     /**
@@ -183,6 +189,8 @@ function setupWidgetBlocks(activity) {
 
         (_widgetRequests[widgetKey] ??= []).push({
             run: logo.runGeneration,
+            turtle,
+            generation: logo.turtles.ithTurtle(turtle).runGeneration,
             resume: () => logo.runFromBlockNow(logo, turtle, blk, true, receivedArg)
         });
         if (logo[widgetKey] !== "loading") {
@@ -192,14 +200,15 @@ function setupWidgetBlocks(activity) {
                 () => {
                     logo[widgetKey] = initFn();
                     for (const request of _takeWidgetRequests(widgetKey)) {
-                        if (_isCurrentRun(logo, request.run)) request.resume();
+                        if (_isCurrentRun(logo, request.run, request.turtle, request.generation))
+                            request.resume();
                     }
                 },
                 () => {
                     logo[widgetKey] = null;
                     if (
                         _takeWidgetRequests(widgetKey).some(request =>
-                            _isCurrentRun(logo, request.run)
+                            _isCurrentRun(logo, request.run, request.turtle, request.generation)
                         )
                     ) {
                         logo.doStopTurtles();

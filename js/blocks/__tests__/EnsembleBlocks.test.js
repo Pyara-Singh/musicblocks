@@ -654,6 +654,22 @@ describe("setupEnsembleBlocks", () => {
             expect(logo.runFromBlock).toHaveBeenCalledWith(logo, "0", 100, false, null);
         });
 
+        it("holds Set mouse work until the active Input handler finishes", () => {
+            const tur = activity.turtles.ithTurtle(0);
+            tur._inputHandlerContext = { continuation: null };
+            setTurtleBlock.flow(["Yertle", 100], logo, 0, 10, ["message"], [], false);
+            expect(logo.runFromBlock).not.toHaveBeenCalled();
+            expect(tur._inputWork).toEqual([
+                {
+                    blk: 100,
+                    flow: false,
+                    arg: ["message"],
+                    independent: true
+                }
+            ]);
+            expect(tur._inputHandlerContext).toEqual({ continuation: null });
+        });
+
         it("should return error if turtle not found", () => {
             setTurtleBlock.flow(["NonExistent", 100], logo, 0, 10, null, [], false);
             expect(activity.errorMsg).toHaveBeenCalledWith("Cannot find turtle NonExistent", 10);
@@ -1395,12 +1411,13 @@ describe("setupEnsembleBlocks", () => {
             logo.parseArg.mockReturnValue("Yertle");
 
             tur.singer.lastNotePlayed = [450, 0.25];
-            turtlePitchBlock.arg(logo, 0, blk, null);
-            expect(pitchToNumber).toHaveBeenLastCalledWith("A", 4, "C");
+            expect(turtlePitchBlock.arg(logo, 0, blk, null)).toBe(40);
+            expect(pitchToNumber).toHaveBeenLastCalledWith("A", 4, "C", "equal");
 
             tur.singer.lastNotePlayed = [460, 0.25];
-            turtlePitchBlock.arg(logo, 0, blk, null);
-            expect(pitchToNumber).toHaveBeenLastCalledWith("B♭", 4, "C");
+            expect(turtlePitchBlock.arg(logo, 0, blk, null)).toBe(40);
+            expect(pitchToNumber).toHaveBeenLastCalledWith("B♭", 4, "C", "equal");
+            expect(activity.errorMsg).not.toHaveBeenCalled();
         });
 
         it("should read a Hertz note as its nearest pitch in fallback path", () => {
@@ -1412,8 +1429,9 @@ describe("setupEnsembleBlocks", () => {
             logo.parseArg.mockReturnValue("UnknownTurtle");
 
             tur.singer.lastNotePlayed = [450, 0.25];
-            turtlePitchBlock.arg(logo, 0, blk, null);
-            expect(pitchToNumber).toHaveBeenLastCalledWith("A", 4, "C");
+            expect(turtlePitchBlock.arg(logo, 0, blk, null)).toBe(40);
+            expect(pitchToNumber).toHaveBeenLastCalledWith("A", 4, "C", "equal");
+            expect(activity.errorMsg).toHaveBeenCalledWith("Cannot find turtle UnknownTurtle", blk);
         });
     });
 

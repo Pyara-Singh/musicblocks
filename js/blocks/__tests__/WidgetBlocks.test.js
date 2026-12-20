@@ -1173,6 +1173,30 @@ describe("setupWidgetBlocks", () => {
                 expect(global.Oscilloscope).toHaveBeenCalledTimes(target === 0 ? 0 : 1);
             });
 
+            it.each(["success", "failure"])(
+                "clears the abandoned oscilloscope collection on %s without reporting an error",
+                outcome => {
+                    activity.turtles.ithTurtle(0).runGeneration = 1;
+                    runOscilloscopeListener();
+                    activity.turtles.ithTurtle(0).runGeneration++;
+                    if (outcome === "success") loads[0].done();
+                    else failLoad(loads[0]);
+                    expect(logo.inOscilloscope).toBe(false);
+                    expect(global.Oscilloscope).not.toHaveBeenCalled();
+                    expect(activity.errorMsg).not.toHaveBeenCalled();
+                }
+            );
+
+            it("does not clear a replacement oscilloscope collection when an old load finishes", () => {
+                activity.turtles.ithTurtle(0).runGeneration = 1;
+                runOscilloscopeListener();
+                activity.turtles.ithTurtle(0).runGeneration++;
+                getBlock("oscilloscope").flow(["childBlk"], logo, 0, "replacement");
+                loads[0].done();
+                expect(logo.inOscilloscope).toBe(true);
+                expect(global.Oscilloscope).not.toHaveBeenCalled();
+            });
+
             it("reports a failed load and leaves the oscilloscope mode", () => {
                 runOscilloscopeListener();
                 failLoad(loads[0]);

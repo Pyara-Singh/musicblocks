@@ -126,6 +126,13 @@ function setupWidgetBlocks(activity) {
      * @type {Object.<string, Array<{run: number, resume: Function}>>}
      */
     const _widgetRequests = {};
+    const _widgetCollectionOwners = new WeakMap();
+
+    function _claimWidgetCollection(logo, key) {
+        let owners = _widgetCollectionOwners.get(logo);
+        if (!owners) _widgetCollectionOwners.set(logo, (owners = {}));
+        return (owners[key] = {});
+    }
 
     /**
      * Removes and returns the blocks waiting for a widget.
@@ -236,14 +243,29 @@ function setupWidgetBlocks(activity) {
      * @param {Function} [onReady] - Optional callback run after assignment.
      * @param {Function} [onError] - Optional callback run when the widget could not be built.
      */
-    function _lazyLoadWidget(logo, widgetKey, modules, factory, onReady, onError, turtle) {
+    function _lazyLoadWidget(
+        logo,
+        widgetKey,
+        modules,
+        factory,
+        onReady,
+        onError,
+        turtle,
+        owner,
+        onCancel
+    ) {
         const run = logo.runGeneration;
         const generation = logo.turtles.ithTurtle(turtle).runGeneration;
+        const currentOwner = () => _widgetCollectionOwners.get(logo)?.[widgetKey] === owner;
         _lazyRequire(
             modules,
             () => {
+                if (!currentOwner()) return;
                 if (logo[widgetKey] === "loading") logo[widgetKey] = null;
-                if (!_isCurrentRun(logo, run, turtle, generation)) return;
+                if (!_isCurrentRun(logo, run, turtle, generation)) {
+                    onCancel?.();
+                    return;
+                }
                 try {
                     logo[widgetKey] = factory();
                     onReady?.();
@@ -252,11 +274,12 @@ function setupWidgetBlocks(activity) {
                 }
             },
             err => {
+                if (!currentOwner()) return;
                 if (logo[widgetKey] === "loading") logo[widgetKey] = null;
                 if (_isCurrentRun(logo, run, turtle, generation)) {
                     onError?.(err);
                     _widgetLoadFailed();
-                }
+                } else onCancel?.();
             }
         );
     }
@@ -807,6 +830,7 @@ function setupWidgetBlocks(activity) {
          */
         flow(args, logo, turtle, blk) {
             logo.insideMeterWidget = true;
+            const owner = _claimWidgetCollection(logo, "meterWidget");
             logo._meterBlock = null;
 
             const listenerName = "_meterwidget_" + turtle + "_" + blk;
@@ -839,7 +863,9 @@ function setupWidgetBlocks(activity) {
                     () => new MeterWidget(activity, blk, turtle),
                     resetFlag,
                     resetFlag,
-                    turtle
+                    turtle,
+                    owner,
+                    resetFlag
                 );
             };
 
@@ -904,6 +930,7 @@ function setupWidgetBlocks(activity) {
         flow(args, logo, turtle, blk) {
             logo.oscilloscopeTurtles = [];
             logo.inOscilloscope = true;
+            const owner = _claimWidgetCollection(logo, "Oscilloscope");
 
             const listenerName = "_oscilloscope_" + turtle + "_" + blk;
             logo.setDispatchBlock(blk, turtle, listenerName);
@@ -923,7 +950,9 @@ function setupWidgetBlocks(activity) {
                     () => new Oscilloscope(activity),
                     resetFlag,
                     resetFlag,
-                    turtle
+                    turtle,
+                    owner,
+                    resetFlag
                 );
             };
 
@@ -976,6 +1005,7 @@ function setupWidgetBlocks(activity) {
          */
         flow(args, logo, turtle, blk) {
             logo.insideModeWidget = true;
+            const owner = _claimWidgetCollection(logo, "modeWidget");
 
             const listenerName = "_modewidget_" + turtle + "_" + blk;
             logo.setDispatchBlock(blk, turtle, listenerName);
@@ -1001,7 +1031,9 @@ function setupWidgetBlocks(activity) {
                     () => new ModeWidget(activity),
                     undefined,
                     undefined,
-                    turtle
+                    turtle,
+                    owner,
+                    resetFlag
                 );
             };
 
@@ -1054,6 +1086,8 @@ function setupWidgetBlocks(activity) {
          */
         flow(args, logo, turtle, blk) {
             logo.insideChordBuilder = true;
+            const owner = _claimWidgetCollection(logo, "chordBuilderWidget");
+            if (logo.chordBuilderWidget === "loading") logo.chordBuilderWidget = null;
 
             const listenerName = "_chordbuilder_" + turtle + "_" + blk;
             logo.setDispatchBlock(blk, turtle, listenerName);
@@ -1091,7 +1125,9 @@ function setupWidgetBlocks(activity) {
                     () => new ChordBuilderWidget(activity, { turtle }),
                     () => resetFlag(),
                     cleanupOnError,
-                    turtle
+                    turtle,
+                    owner,
+                    resetFlag
                 );
             };
 

@@ -2022,6 +2022,10 @@ class Logo {
 
         const tur = this.turtles.ithTurtle(turtle);
         if (tur) {
+            this.cancelInputRequests(turtle);
+            tur._inputWork = [];
+            tur._inputHandlerContext = null;
+            tur._inputResumeToken = null;
             this._invalidateTurtleRun(tur);
             tur.initTurtle(this._exportingNotation);
         }

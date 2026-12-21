@@ -2922,7 +2922,10 @@ class Logo {
         tur.actionBoundaries = [];
         tur.parentFlowQueue = [];
         tur.unhighlightQueue = [];
-        this.runFromBlock(this, turtle, work.blk, work.flow, work.arg, work);
+        this.runFromBlock(this, turtle, work.blk, work.flow, work.arg, {
+            ...work,
+            handlerContext: tur._inputHandlerContext
+        });
         return true;
     }
 
@@ -2976,6 +2979,14 @@ class Logo {
         if (logo._holdInputWork(tur, work)) return;
         const execute = () => {
             if (logo._holdInputWork(tur, work)) return;
+            if (
+                work.independent &&
+                tur._inputHandlerContext &&
+                work.handlerContext !== tur._inputHandlerContext
+            ) {
+                (tur._inputWork ??= []).push(work);
+                return;
+            }
             if (tur._inputResumeToken === work.resumeToken) tur._inputResumeToken = null;
             logo._startInputHandler(tur, turtle, work.resetClock);
             work.resetClock = false;

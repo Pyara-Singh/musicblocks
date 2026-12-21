@@ -846,6 +846,7 @@ function setupWidgetBlocks(activity) {
                     return;
                 }
 
+                const meterBlock = logo._meterBlock;
                 _lazyLoadWidget(
                     logo,
                     "meterWidget",
@@ -860,7 +861,7 @@ function setupWidgetBlocks(activity) {
                             "widgets/meterwidget"
                         ]
                     ),
-                    () => new MeterWidget(activity, blk, turtle),
+                    () => new MeterWidget(activity, blk, turtle, meterBlock),
                     resetFlag,
                     resetFlag,
                     turtle,

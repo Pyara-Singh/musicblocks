@@ -1155,6 +1155,21 @@ describe("setupWidgetBlocks", () => {
         });
 
         describe("from a clamp listener", () => {
+            it("keeps the validated meter binding while another turtle restarts", () => {
+                activity.blocks.blockList = {
+                    1: { name: "meter", connections: [null, 2, 3] },
+                    2: { name: "number", value: 3 },
+                    3: { name: "number", value: 0.25, connections: [1] }
+                };
+                getBlock("meterwidget").flow(["childBlk"], logo, 0, "meterBlk");
+                logo._meterBlock = 1;
+                logo.setTurtleListener.mock.calls[0][2]();
+                logo._meterBlock = null;
+                activity.turtles.ithTurtle(1).runGeneration++;
+                loads[0].done();
+                expect(global.MeterWidget).toHaveBeenCalledWith(activity, "meterBlk", 0, 1);
+            });
+
             const runOscilloscopeListener = () => {
                 getBlock("oscilloscope").flow(["childBlk"], logo, 0, "oscBlk");
                 logo.setTurtleListener.mock.calls[0][2]();
@@ -1690,7 +1705,7 @@ describe("setupWidgetBlocks", () => {
             logo._meterBlock = 1;
             logo.setTurtleListener.mock.calls[0][2]();
 
-            expect(global.MeterWidget).toHaveBeenCalledWith(activity, "meterBlk", 3);
+            expect(global.MeterWidget).toHaveBeenCalledWith(activity, "meterBlk", 3, 1);
         });
 
         it("does not open when the meter block input is disconnected", () => {

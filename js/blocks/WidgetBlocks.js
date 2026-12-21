@@ -1023,13 +1023,14 @@ function setupWidgetBlocks(activity) {
                     resetFlag();
                     return;
                 }
+                const modeBlock = logo.modeBlock;
                 _lazyLoadWidget(
                     logo,
                     "modeWidget",
                     _getWidgetDependencies(typeof ModeWidget !== "undefined" ? ModeWidget : null, [
                         "widgets/modewidget"
                     ]),
-                    () => new ModeWidget(activity),
+                    () => new ModeWidget(activity, undefined, modeBlock),
                     undefined,
                     undefined,
                     turtle,

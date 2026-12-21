@@ -59,8 +59,9 @@ class ModeWidget {
     /**
      * @param {object} activity
      * @param {object} [deps] - Optional explicit dependencies (for testing)
+     * @param {number} [modeBlock] - The mode block selected by the originating run.
      */
-    constructor(activity, deps) {
+    constructor(activity, deps, modeBlock) {
         this.activity = activity;
         this._deps = deps || {};
 
@@ -73,7 +74,7 @@ class ModeWidget {
         this.refreshCanvas =
             this._deps.refreshCanvas || this.activity.refreshCanvas.bind(this.activity);
 
-        this._modeBlock = this.logo.modeBlock;
+        this._modeBlock = modeBlock !== undefined ? modeBlock : this.logo.modeBlock;
         this._locked = false;
         const keySignature = this.turtles.ithTurtle(0).singer.keySignature;
         this._pitch = Array.isArray(keySignature)

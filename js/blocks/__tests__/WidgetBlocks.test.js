@@ -1155,6 +1155,16 @@ describe("setupWidgetBlocks", () => {
         });
 
         describe("from a clamp listener", () => {
+            it("keeps the custom mode binding while another turtle restarts", () => {
+                getBlock("modewidget").flow(["childBlk"], logo, 0, "modeBlk");
+                logo.modeBlock = 5;
+                logo.setTurtleListener.mock.calls[0][2]();
+                logo.modeBlock = null;
+                activity.turtles.ithTurtle(1).runGeneration++;
+                loads[0].done();
+                expect(global.ModeWidget).toHaveBeenCalledWith(activity, undefined, 5);
+            });
+
             it("keeps the validated meter binding while another turtle restarts", () => {
                 activity.blocks.blockList = {
                     1: { name: "meter", connections: [null, 2, 3] },

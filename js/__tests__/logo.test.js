@@ -867,8 +867,11 @@ describe("Logo initTurtle", () => {
             _inputResumeToken: {}
         };
         const request = { turtle: 0, cancel };
+        const otherCancel = jest.fn();
+        const otherRequest = { turtle: 1, cancel: otherCancel };
         first._inputRequest = request;
-        logo.inputRequests = [request];
+        second._inputRequest = otherRequest;
+        logo.inputRequests = [request, otherRequest];
         mockActivity.turtles.ithTurtle.mockImplementation(index =>
             Number(index) === 0 ? first : second
         );
@@ -880,6 +883,8 @@ describe("Logo initTurtle", () => {
         expect(first._inputResumeToken).toBeNull();
         expect(second._inputWork).toEqual([{ blk: 8 }]);
         expect(second._inputHandlerContext).toEqual({});
+        expect(otherCancel).not.toHaveBeenCalled();
+        expect(second._inputRequest).toBe(otherRequest);
     });
 
     test("initializing clears parked work even when no input request remains", () => {
@@ -894,6 +899,16 @@ describe("Logo initTurtle", () => {
         expect(turtle._inputWork).toEqual([]);
         expect(turtle._inputHandlerContext).toBeNull();
         expect(turtle._inputResumeToken).toBeNull();
+    });
+
+    test("initializing a turtle discards only its pending step work", () => {
+        const turtle = { initTurtle: jest.fn() };
+        mockActivity.turtles.ithTurtle.mockReturnValue(turtle);
+        logo.stepQueue[0] = [{ blk: 7 }];
+        logo.stepQueue[1] = [{ blk: 8 }];
+        logo.initTurtle(0);
+        expect(logo.stepQueue[0]).toBeUndefined();
+        expect(logo.stepQueue[1]).toEqual([{ blk: 8 }]);
     });
 });
 

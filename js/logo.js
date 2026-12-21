@@ -2026,6 +2026,8 @@ class Logo {
             tur._inputWork = [];
             tur._inputHandlerContext = null;
             tur._inputResumeToken = null;
+            for (const item of this.stepQueue[turtle] || []) Logo._recycleStepItem(item);
+            delete this.stepQueue[turtle];
             this._invalidateTurtleRun(tur);
             tur.initTurtle(this._exportingNotation);
         }

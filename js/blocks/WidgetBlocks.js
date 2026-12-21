@@ -1102,6 +1102,7 @@ function setupWidgetBlocks(activity) {
             };
 
             const __listener = () => {
+                if (_widgetCollectionOwners.get(logo)?.chordBuilderWidget !== owner) return;
                 if (logo.chordBuilderWidget && logo.chordBuilderWidget !== "loading") {
                     if (typeof logo.chordBuilderWidget.syncKeyAndModeFromTurtle === "function") {
                         logo.chordBuilderWidget.syncKeyAndModeFromTurtle(turtle);

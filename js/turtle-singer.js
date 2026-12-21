@@ -2770,12 +2770,36 @@ class Singer {
                     const previousTempo = blocks[blocks[previous]?.connections?.[0]];
                     const nextTempo = blocks[blocks[next]?.connections?.[1]];
                     const nextNote = blocks[blocks[nextTempo?.connections?.[3]]?.connections?.[1]];
+                    let following = blocks[next];
+                    let crossesMeter = false;
+                    const visited = new Set();
+                    while (
+                        following &&
+                        !visited.has(following) &&
+                        [
+                            "hidden",
+                            "vspace",
+                            "meter",
+                            "setbpm3",
+                            "setkey2",
+                            "setsynthvolume"
+                        ].includes(following.name)
+                    ) {
+                        visited.add(following);
+                        crossesMeter ||= following.name === "meter" || following.name === "setbpm3";
+                        following = blocks[following.connections[following.connections.length - 1]];
+                    }
+                    const meterContinuation =
+                        blocks[blk]?.midiMeterContinuation === true &&
+                        crossesMeter &&
+                        following?.name === "newnote";
                     if (
                         !isOsc &&
-                        blocks[blk]?.abcTempoContinuation === true &&
-                        previousTempo?.name === "setbpm3" &&
-                        nextTempo?.name === "setbpm3" &&
-                        nextNote?.name === "newnote"
+                        (meterContinuation ||
+                            (blocks[blk]?.abcTempoContinuation === true &&
+                                previousTempo?.name === "setbpm3" &&
+                                nextTempo?.name === "setbpm3" &&
+                                nextNote?.name === "newnote"))
                     ) {
                         continuedTieDuration = 1 / secondDuration;
                         tur.singer.tieCarryOver = noteBeatValue;
@@ -2800,8 +2824,7 @@ class Singer {
             if (tur.singer.swing.length > 0) {
                 // Deprecated swing path; newswing2 takes the target as an argument.
                 const swingTargetLast = last(tur.singer.swingTarget);
-                // eslint-disable-next-line eqeqeq
-                if (swingTargetLast == null) {
+                if (swingTargetLast === null || swingTargetLast === undefined) {
                     // When we start a swing we need to keep track of the initial beat value
                     tur.singer.swingTarget[tur.singer.swingTarget.length - 1] = noteBeatValue;
                 }
@@ -3730,8 +3753,7 @@ class Singer {
 
         tur.singer.pushedNote = false;
 
-        // eslint-disable-next-line eqeqeq
-        if (callback != null) {
+        if (callback !== null && callback !== undefined) {
             callback();
         }
 

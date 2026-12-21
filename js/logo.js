@@ -594,8 +594,7 @@ class Logo {
                 for (let i = 0; i < n; i++) {
                     const obj = this.connectionStore[turtle][blk].pop();
                     this.blockList[obj[0]].connections[obj[1]] = obj[2];
-                    // eslint-disable-next-line eqeqeq
-                    if (obj[2] != null) {
+                    if (obj[2] !== null && obj[2] !== undefined) {
                         this.blockList[obj[2]].connections[0] = obj[0];
                     }
                 }
@@ -1066,14 +1065,13 @@ class Logo {
                         (msg, blk) => this.deps.errorHandler(msg, blk)
                     );
                 }
-            } else if (len > 10 && arg1.slice(0, 10) === "data:image") {
+            } else if (
+                (len > 10 && arg1.startsWith("data:image")) ||
+                (len > 8 && arg1.startsWith("https://")) ||
+                (len > 7 && arg1.startsWith("http://")) ||
+                (len > 7 && arg1.startsWith("file://"))
+            ) {
                 requiredTurtle.doShowImage(arg0, arg1);
-            } else if (len > 8 && arg1.slice(0, 8) === "https://") {
-                requiredTurtle.doShowURL(arg0, arg1);
-            } else if (len > 7 && arg1.slice(0, 7) === "http://") {
-                requiredTurtle.doShowURL(arg0, arg1);
-            } else if (len > 7 && arg1.slice(0, 7) === "file://") {
-                requiredTurtle.doShowURL(arg0, arg1);
             } else {
                 requiredTurtle.doShowText(arg0, arg1);
             }
@@ -1315,11 +1313,13 @@ class Logo {
         for (const b in tur.endOfClampSignals) {
             const signalsLength = tur.endOfClampSignals[b].length;
             for (let i = 0; i < signalsLength; i++) {
-                // eslint-disable-next-line eqeqeq
-                if (tur.endOfClampSignals[b][i] != null) {
+                if (
+                    tur.endOfClampSignals[b][i] !== null &&
+                    tur.endOfClampSignals[b][i] !== undefined
+                ) {
                     if (
-                        // eslint-disable-next-line eqeqeq
-                        tur.butNotThese[b] == null ||
+                        tur.butNotThese[b] === null ||
+                        tur.butNotThese[b] === undefined ||
                         tur.butNotThese[b].indexOf(i) === -1
                     ) {
                         if (!tur.singer.runningFromEvent) {
@@ -1360,8 +1360,7 @@ class Logo {
     parseArg(logo, turtle, blk, parentBlk, receivedArg) {
         const tur = logo.turtles.ithTurtle(turtle);
 
-        // eslint-disable-next-line eqeqeq
-        if (blk == null) {
+        if (blk === null || blk === undefined) {
             logo.deps.errorHandler(NOINPUTERRORMSG, parentBlk);
             return null;
         }
@@ -1411,8 +1410,7 @@ class Logo {
                         logo.statusFields.push([blk, "dectofrac"]);
                     } else {
                         const cblk = currentBlock.connections[1];
-                        // eslint-disable-next-line eqeqeq
-                        if (cblk == null) {
+                        if (cblk === null || cblk === undefined) {
                             logo.deps.errorHandler(NOINPUTERRORMSG, blk);
                             currentBlock.value = 0;
                         } else {
@@ -1504,8 +1502,7 @@ class Logo {
         // already been added to notesPlayed
 
         // Don't split the note if we are already splitting the note
-        // eslint-disable-next-line eqeqeq
-        if (split == undefined) split = true;
+        if (split === null || split === undefined) split = true;
 
         const tur = this.turtles.ithTurtle(turtle);
         const isRest = note[0] === "R";
@@ -1842,8 +1839,7 @@ class Logo {
             }
         }
 
-        // eslint-disable-next-line eqeqeq
-        if (parentLoopBlock == null) {
+        if (parentLoopBlock === null || parentLoopBlock === undefined) {
             // Flush the child flow unless the top entry is a loop's post-loop continuation.
             if (turtle.queue.length > 0) {
                 const tail = turtle.queue[turtle.queue.length - 1];
@@ -1914,8 +1910,7 @@ class Logo {
                 Array.isArray(connections) && connections.length > 0
                     ? this.deps.utils.last(connections)
                     : null;
-            // eslint-disable-next-line eqeqeq
-            if (childFlow != null) {
+            if (childFlow !== null && childFlow !== undefined) {
                 const queueBlock = new Queue(childFlow, 1, loopBlkIdx);
                 // We need to keep track of the parent block to the child flow so we can
                 // unhighlight the parent block after the child flow completes
@@ -2106,8 +2101,7 @@ class Logo {
         // (video mode). A still-photo capture with no cameraID may still be
         // waiting for the user to grant permission, so it must not be cancelled
         // here; explicit Stop releases it in doStopTurtles().
-        // eslint-disable-next-line eqeqeq
-        if (this.cameraID != null) {
+        if (this.cameraID !== null && this.cameraID !== undefined) {
             if (this.deps.utils.doStopVideoCam) {
                 this.deps.utils.doStopVideoCam(this.cameraID, this.setCameraID);
             }
@@ -2281,8 +2275,8 @@ class Logo {
             if (this.stepQueue[turtle].length > 0) {
                 if (
                     turtle in this._unhighlightStepQueue &&
-                    // eslint-disable-next-line eqeqeq
-                    this._unhighlightStepQueue[turtle] != null
+                    this._unhighlightStepQueue[turtle] !== null &&
+                    this._unhighlightStepQueue[turtle] !== undefined
                 ) {
                     if (this.blocks.visible) {
                         this.blocks.unhighlight(this._unhighlightStepQueue[turtle]);
@@ -2381,8 +2375,7 @@ class Logo {
         this._alreadyRunning = false;
         this._prematureRestart = false;
 
-        // eslint-disable-next-line eqeqeq
-        if (this._lastNoteTimeout != null) {
+        if (this._lastNoteTimeout !== null && this._lastNoteTimeout !== undefined) {
             this._timerManager.clearTimeout(this._lastNoteTimeout);
             this._lastNoteTimeout = null;
             // Previous run's cleanup never fired — run it now.
@@ -2482,8 +2475,7 @@ class Logo {
         );
 
         // With no stack to run, there is no need to set up the synths or start the transport.
-        // eslint-disable-next-line eqeqeq
-        if (startHere != null || startBlocks.length > 0) {
+        if ((startHere !== null && startHere !== undefined) || startBlocks.length > 0) {
             this.prepSynths();
 
             if (this.synth.transport.isAvailable) {
@@ -2603,8 +2595,7 @@ class Logo {
                 const c = this.blockList[this.blocks.stackList[blk]].connections[1];
                 // Is there a block in the action clamp?
                 const b = this.blockList[this.blocks.stackList[blk]].connections[2];
-                // eslint-disable-next-line eqeqeq
-                if (c != null && b != null) {
+                if (c !== null && c !== undefined && b !== null && b !== undefined) {
                     // Don't use an action block in the trash
                     if (!this.blockList[this.blocks.stackList[blk]].trash) {
                         // We need to calculate the value of block c.
@@ -2666,8 +2657,7 @@ class Logo {
             Logo._resetNotationExportFlags(this);
             cleanupRecording();
             this.deps.errorHandler(NOACTIONERRORMSG, null, _("start"));
-            // eslint-disable-next-line eqeqeq
-        } else if (startHere != null) {
+        } else if (startHere !== null && startHere !== undefined) {
             const turtle = targetTurtle !== null ? targetTurtle : 0;
 
             const tur = this.turtles.ithTurtle(turtle);
@@ -2969,8 +2959,7 @@ class Logo {
      */
     runFromBlock(logo, turtle, blk, isflow, receivedArg, stoppedEvent = false) {
         this._runningBlock = blk;
-        // eslint-disable-next-line eqeqeq
-        if (blk == null) return;
+        if (blk === null || blk === undefined) return;
 
         this.receivedArg = receivedArg;
         const tur = logo.turtles.ithTurtle(turtle);
@@ -3407,8 +3396,7 @@ class Logo {
             }
 
             // If there is a child flow, queue it.
-            // eslint-disable-next-line eqeqeq
-            if (childFlow != null) {
+            if (childFlow !== null && childFlow !== undefined) {
                 let queueBlock;
                 if (blockName === "doArg" || blockName === "nameddoArg") {
                     queueBlock = Queue.obtain(childFlow, childFlowCount, blk, actionArgs);
@@ -3418,8 +3406,7 @@ class Logo {
                 // We need to keep track of the parent block to the child
                 // flow so we can unhighlight the parent block after the
                 // child flow completes.
-                // eslint-disable-next-line eqeqeq
-                if (tur.parentFlowQueue != undefined) {
+                if (tur.parentFlowQueue !== null && tur.parentFlowQueue !== undefined) {
                     tur.parentFlowQueue.push(blk);
                     if (["do", "nameddo", "doArg", "nameddoArg"].includes(blockName)) {
                         if (!tur.actionBoundaries) {
@@ -3514,8 +3501,7 @@ class Logo {
                 }
             }
 
-            // eslint-disable-next-line eqeqeq
-            if (nextBlock != null) {
+            if (nextBlock !== null && nextBlock !== undefined) {
                 if (parentBlk !== blk) {
                     // The wait block waits _waitTimes longer than other
                     // blocks before it is unhighlighted.
@@ -3547,11 +3533,10 @@ class Logo {
                 }
 
                 if (
-                    // eslint-disable-next-line eqeqeq
-                    (tur.singer.backward.length > 0 && connections[0] == null) ||
+                    (tur.singer.backward.length > 0 &&
+                        (connections[0] === null || connections[0] === undefined)) ||
                     (tur.singer.backward.length === 0 &&
-                        // eslint-disable-next-line eqeqeq
-                        lastConnection == null)
+                        (lastConnection === null || lastConnection === undefined))
                 ) {
                     if (!tur.singer.suppressOutput && tur.singer.justCounting.length === 0) {
                         // If we are at the end of the child flow, queue

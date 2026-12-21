@@ -548,7 +548,7 @@ function setupEnsembleBlocks(activity) {
                     independent: true
                 };
                 if (tur._inputHandlerContext) (tur._inputWork ??= []).push(work);
-                else logo.runFromBlock(logo, targetTurtle, args[1], isflow, receivedArg);
+                else logo.runFromBlock(logo, targetTurtle, args[1], isflow, receivedArg, work);
             } else {
                 if (_THIS_IS_MUSIC_BLOCKS_) {
                     activity.errorMsg(_("Cannot find mouse") + " " + args[0], blk);

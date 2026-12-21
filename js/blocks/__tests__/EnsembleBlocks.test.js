@@ -664,7 +664,12 @@ describe("setupEnsembleBlocks", () => {
 
         it("should run from block for valid turtle", () => {
             setTurtleBlock.flow(["Yertle", 100], logo, 0, 10, null, [], false);
-            expect(logo.runFromBlock).toHaveBeenCalledWith(logo, "0", 100, false, null);
+            expect(logo.runFromBlock).toHaveBeenCalledWith(logo, "0", 100, false, null, {
+                blk: 100,
+                flow: false,
+                arg: null,
+                independent: true
+            });
         });
 
         it("ignores an empty child while a deferred handler is active", () => {

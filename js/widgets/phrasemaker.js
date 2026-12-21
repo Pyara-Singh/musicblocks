@@ -623,6 +623,7 @@ class PhraseMaker {
         widgetWindow.show();
 
         this._notesToPlay = [];
+        this._outputAsTuplet = [];
         this._matrixHasTuplets = false;
         this._loadDrumSynthsForRows(turtleIndex);
 
@@ -1388,11 +1389,11 @@ class PhraseMaker {
         this._setupWheelDiv(
             300,
             Math.min(
-                this.activity.canvas.width - 200,
+                this.activity.canvas.width / this.activity.turtleBlocksScale - 200,
                 Math.max(0, x * this.activity.getStageScale())
             ),
             Math.min(
-                this.activity.canvas.height - 250,
+                this.activity.canvas.height / this.activity.turtleBlocksScale - 250,
                 Math.max(0, y * this.activity.getStageScale())
             )
         );
@@ -1728,11 +1729,11 @@ class PhraseMaker {
         this._setupWheelDiv(
             300,
             Math.min(
-                this.activity.canvas.width - 200,
+                this.activity.canvas.width / this.activity.turtleBlocksScale - 200,
                 Math.max(0, x * this.activity.getStageScale())
             ),
             Math.min(
-                this.activity.canvas.height - 250,
+                this.activity.canvas.height / this.activity.turtleBlocksScale - 250,
                 Math.max(0, y * this.activity.getStageScale())
             )
         );
@@ -1996,11 +1997,11 @@ class PhraseMaker {
         this._setupWheelDiv(
             300,
             Math.min(
-                this.activity.canvas.width - 200,
+                this.activity.canvas.width / this.activity.turtleBlocksScale - 200,
                 Math.max(0, x * this.activity.getStageScale())
             ),
             Math.min(
-                this.activity.canvas.height - 250,
+                this.activity.canvas.height / this.activity.turtleBlocksScale - 250,
                 Math.max(0, y * this.activity.getStageScale())
             )
         );
@@ -2361,11 +2362,11 @@ class PhraseMaker {
         this._setupWheelDiv(
             300,
             Math.min(
-                this.activity.canvas.width - 200,
+                this.activity.canvas.width / this.activity.turtleBlocksScale - 200,
                 Math.max(0, x * this.activity.getStageScale())
             ),
             Math.min(
-                this.activity.canvas.height - 250,
+                this.activity.canvas.height / this.activity.turtleBlocksScale - 250,
                 Math.max(0, y * this.activity.getStageScale())
             )
         );
@@ -3186,12 +3187,16 @@ class PhraseMaker {
             noteValueToDisplayAnchorTitle = param[0][0] + "/" + param[0][1];
         }
 
+        // Only n equal notes save as 1 / (n x value): a tuplet of six 1/16s and a 1/4 is not
+        // seven equal notes, so its notes save with their own values.
+        const evenTuplet = param[1].every(value => value === param[1][0]);
+
         // Set the cells to 'rest'
         for (let i = 0; i < numberOfNotes; i++) {
             // The tuplet time factor * percentage of the tuplet that
             // is dedicated to this note
             this._notesToPlay.push([["R"], (totalNoteInterval * param[0][1]) / (32 / param[1][i])]);
-            this._outputAsTuplet.push([numberOfNotes, noteValue]);
+            this._outputAsTuplet.push(evenTuplet ? [numberOfNotes, noteValue] : [1, noteValue]);
         }
 
         // First, ensure that the matrix is set up for tuplets.
@@ -3316,8 +3321,9 @@ class PhraseMaker {
                 cell.setAttribute("cellColor", cellColor);
 
                 cell.style.height = Math.floor(MATRIXSOLFEHEIGHT * this._cellScale) + "px";
-                // Using the alt attribute to store the note value
-                cell.setAttribute("alt", 1 / tupletNoteValue);
+                // Using the alt attribute to store the note value: this note's share of the
+                // tuplet, as the note value row shows it, not the same value for every note.
+                cell.setAttribute("alt", 1 / thisNoteValue);
                 cell.style.width = cellWidth;
                 cell.style.minWidth = cell.style.width;
                 cell.style.maxWidth = cell.style.width;
@@ -4194,11 +4200,11 @@ class PhraseMaker {
         this._setupWheelDiv(
             250,
             Math.min(
-                this.activity.canvas.width - 200,
+                this.activity.canvas.width / this.activity.turtleBlocksScale - 200,
                 Math.max(0, x * this.activity.getStageScale())
             ),
             Math.min(
-                this.activity.canvas.height - 250,
+                this.activity.canvas.height / this.activity.turtleBlocksScale - 250,
                 Math.max(0, y * this.activity.getStageScale())
             )
         );

@@ -734,6 +734,19 @@ describe("setupWidgetBlocks", () => {
     });
 
     describe("ChordBuilderBlock", () => {
+        it("opens the latest chord builder when an older clamp finishes first", () => {
+            const chordBuilder = getBlock("chordbuilder");
+            chordBuilder.flow(["childBlk"], logo, 0, "first");
+            chordBuilder.flow(["childBlk"], logo, 0, "second");
+            const first = logo.setTurtleListener.mock.calls[0][2];
+            const second = logo.setTurtleListener.mock.calls[1][2];
+            first();
+            expect(logo.chordBuilderWidget).not.toBe("loading");
+            second();
+            expect(global.ChordBuilderWidget).toHaveBeenCalledTimes(1);
+            expect(logo.chordBuilderWidget).not.toBe("loading");
+        });
+
         it("sets insideChordBuilder and returns child block", () => {
             const chordBuilder = getBlock("chordbuilder");
             const result = chordBuilder.flow(["childBlk"], logo, 0, "chordBlk");

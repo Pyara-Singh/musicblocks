@@ -9,7 +9,7 @@
 // License along with this library; if not, write to the Free Software
 // Foundation, 51 Franklin Street, Suite 500 Boston, MA 02110-1335 USA
 
-/* global _, MBDialog, MB_GIT_BACKEND_URL, ErrorHandler */
+/* global _, MBDialog, MB_GIT_BACKEND_URL, ErrorHandler, pubsub */
 /* exported GitDropdownUI */
 
 const gitStorage = {
@@ -976,8 +976,9 @@ class GitDropdownUI {
             }
         };
         if (!offlineManager) return save();
-        const fallback = error => {
+        const fallback = (error, receiptFlushFailed = false) => {
             if (
+                !receiptFlushFailed &&
                 error.message !== "ERROR_CONNECTION_FAILURE" &&
                 !error.uncertain &&
                 !this._isOffline()
@@ -2176,36 +2177,81 @@ class GitDropdownUI {
                 return;
             }
             this.activity.sendAllToTrash(false, true);
-            this.activity.blocks.loadNewBlocks(parsedProjectData);
+            await this._loadRestoredBlocks(parsedProjectData, () => {
+                if (!this._isOpenProject(snapshot.projectId)) return;
 
-            this.onSaveLocally();
+                this.onSaveLocally();
 
-            if (draftId) {
-                // Pending offline draft — track by draftId, clear any SHA
-                gitStorage.setItem(this._projectKey("mbGitCurrentDraftId"), draftId);
-                gitStorage.removeItem(this._projectKey("mbGitCurrentSha"));
-            } else if (sha) {
-                // Live GitHub commit — track by SHA, clear any draftId
-                gitStorage.setItem(this._projectKey("mbGitCurrentSha"), sha);
-                gitStorage.removeItem(this._projectKey("mbGitCurrentDraftId"));
-            } else {
-                gitStorage.removeItem(this._projectKey("mbGitCurrentSha"));
-                gitStorage.removeItem(this._projectKey("mbGitCurrentDraftId"));
-            }
+                if (draftId) {
+                    // Pending offline draft — track by draftId, clear any SHA
+                    gitStorage.setItem(this._projectKey("mbGitCurrentDraftId"), draftId);
+                    gitStorage.removeItem(this._projectKey("mbGitCurrentSha"));
+                } else if (sha) {
+                    // Live GitHub commit — track by SHA, clear any draftId
+                    gitStorage.setItem(this._projectKey("mbGitCurrentSha"), sha);
+                    gitStorage.removeItem(this._projectKey("mbGitCurrentDraftId"));
+                } else {
+                    gitStorage.removeItem(this._projectKey("mbGitCurrentSha"));
+                    gitStorage.removeItem(this._projectKey("mbGitCurrentDraftId"));
+                }
 
-            const displayLabel = /add (metadata|metaData|projectdata|projectData)\.json/i.test(
-                message
-            )
-                ? _("Start point")
-                : message;
-            this._showToast(
-                _('Traveled back to: "%s"').replace(/%s/g, () => displayLabel) + " ✔",
-                "success"
-            );
+                const displayLabel = /add (metadata|metaData|projectdata|projectData)\.json/i.test(
+                    message
+                )
+                    ? _("Start point")
+                    : message;
+                this._showToast(
+                    _('Traveled back to: "%s"').replace(/%s/g, () => displayLabel) + " ✔",
+                    "success"
+                );
+            });
         } catch (e) {
             console.error("[GitDropdownUI] restoreCommit error:", e);
             this._showToast(_("Could not travel back to that version. Try again."), "error");
         }
+    }
+
+    _loadRestoredBlocks(data, onLoaded) {
+        return new Promise((resolve, reject) => {
+            let token;
+            // Empty projects can finish before loadNewBlocks returns its token.
+            const earlyResults = new Map();
+            const settle = (completedToken, error) => {
+                if (token === undefined) {
+                    earlyResults.set(completedToken, error);
+                    return;
+                }
+                if (completedToken !== token) return;
+                cleanup();
+                if (error) {
+                    reject(error);
+                    return;
+                }
+                try {
+                    onLoaded();
+                    resolve();
+                } catch (error) {
+                    reject(error);
+                }
+            };
+            const onFinished = result => settle(result.token);
+            const onFailed = result =>
+                settle(result.token, result.error || new Error("Could not load restored blocks"));
+            const cleanup = () => {
+                pubsub.off("finishedLoading", onFinished);
+                pubsub.off("loadFailed", onFailed);
+            };
+            pubsub.on("finishedLoading", onFinished);
+            pubsub.on("loadFailed", onFailed);
+            try {
+                token = this.activity.blocks.loadNewBlocks(data);
+                if (earlyResults.has(token)) settle(token, earlyResults.get(token));
+                earlyResults.clear();
+            } catch (error) {
+                cleanup();
+                reject(error);
+            }
+        });
     }
 
     _showUnsavedGuard(onSaveFirst, onJustGoBack) {

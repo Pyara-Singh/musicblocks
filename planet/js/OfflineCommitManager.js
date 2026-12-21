@@ -459,7 +459,7 @@ class OfflineCommitManager {
     }
 
     // A failed status write blocks uploads but must still allow local drafts.
-    async _queueProjectOperation(projectId, operation, localOnly = false) {
+    async _queueProjectOperation(projectId, operation, localOnly = false, onFlushFailure) {
         const previous = this._projectOperations.get(projectId) || Promise.resolve();
         const current = previous
             .catch(() => {})
@@ -467,6 +467,7 @@ class OfflineCommitManager {
                 try {
                     await this._flushSaveStatus(projectId);
                 } catch (error) {
+                    if (onFlushFailure) return onFlushFailure(error);
                     if (!localOnly) throw error;
                 }
                 return operation();
@@ -763,35 +764,40 @@ class OfflineCommitManager {
         fallback
     ) {
         const pending = this._pendingDraftIds(projectId);
-        return this._queueProjectOperation(projectId, async () => {
-            this._includeEarlierDrafts(projectId, pending, order);
-            if (pending.size > 0) {
-                let result;
-                try {
-                    result = await this._syncPending(projectId, repoName, hashedKey, pending);
-                } catch (error) {
-                    if (fallback) return fallback(error);
-                    throw error;
-                }
-                if (result.synced > 0) {
+        return this._queueProjectOperation(
+            projectId,
+            async () => {
+                this._includeEarlierDrafts(projectId, pending, order);
+                if (pending.size > 0) {
+                    let result;
                     try {
-                        window.parent?.postMessage(
-                            { type: "MB_SYNC_COMPLETE", synced: result.synced },
-                            "*"
-                        );
-                    } catch (_) {
-                        /* cross-origin guard */
+                        result = await this._syncPending(projectId, repoName, hashedKey, pending);
+                    } catch (error) {
+                        if (fallback) return fallback(error);
+                        throw error;
+                    }
+                    if (result.synced > 0) {
+                        try {
+                            window.parent?.postMessage(
+                                { type: "MB_SYNC_COMPLETE", synced: result.synced },
+                                "*"
+                            );
+                        } catch (_) {
+                            /* cross-origin guard */
+                        }
+                    }
+                    if (!result.success) {
+                        const error = new Error(result.error || "Pending saves could not sync");
+                        if (result.uncertain) error.uncertain = true;
+                        if (fallback) return fallback(error);
+                        throw error;
                     }
                 }
-                if (!result.success) {
-                    const error = new Error(result.error || "Pending saves could not sync");
-                    if (result.uncertain) error.uncertain = true;
-                    if (fallback) return fallback(error);
-                    throw error;
-                }
-            }
-            return commit();
-        });
+                return commit();
+            },
+            false,
+            fallback && (error => fallback(error, true))
+        );
     }
 
     async syncPending(projectId, repoName, hashedKey) {

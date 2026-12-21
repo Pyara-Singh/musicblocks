@@ -12,6 +12,7 @@
 "use strict";
 
 const GitDropdownUI = require("../gitDropdown");
+const { PubSub } = require("../pubsub");
 const OfflineCommitManager = require("../../planet/js/OfflineCommitManager");
 const ServerInterface = require("../../planet/js/ServerInterface");
 
@@ -31,6 +32,7 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
         localStorage.clear();
         GitDropdownUI.gitStorage._reset();
         global.ErrorHandler = { recoverable: jest.fn() };
+        global.pubsub = new PubSub();
         iframeMessages = [];
 
         global.window.MBDialog = {
@@ -125,7 +127,10 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
             sendAllToTrash: jest.fn(),
             _allClear: jest.fn(),
             blocks: {
-                loadNewBlocks: jest.fn()
+                loadNewBlocks: jest.fn(() => {
+                    global.pubsub.emit("finishedLoading", { token: 1 });
+                    return 1;
+                })
             }
         };
 
@@ -746,25 +751,42 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
             }
         );
 
-        test("captures an offline save even when an older durability receipt cannot flush", async () => {
-            const manager = Object.create(OfflineCommitManager.prototype);
-            manager._projectOperations = new Map();
-            const receipt = { id: "a", attemptId: "first", outcome: "synced" };
-            manager._pendingStatusWrites = new Map([["p1", receipt]]);
-            manager._saveSequence = 0;
-            manager.storage = { save: jest.fn().mockRejectedValue(new Error("quota exceeded")) };
-            manager.server = {
-                commitProject: jest.fn((id, repo, key, data, message, callback) =>
-                    callback({ success: true })
-                )
-            };
-            mockActivity.planet.planet = { OfflineCommitManager: manager };
-            jest.spyOn(gitDropdown, "_getProjectGitData").mockReturnValue({ projectId: "p1" });
-            jest.spyOn(gitDropdown, "_isOffline").mockReturnValue(true);
-            expect(await gitDropdown._doCommit("repo", "key", "save")).toBe(true);
-            expect(manager.server.commitProject).toHaveBeenCalledTimes(1);
-            expect(manager._pendingStatusWrites.has("p1")).toBe(true);
-        });
+        test.each([false, true])(
+            "keeps the snapshot when a receipt cannot flush (offline=%s)",
+            async offline => {
+                const manager = Object.create(OfflineCommitManager.prototype);
+                manager._projectOperations = new Map();
+                const receipt = { id: "a", attemptId: "first", outcome: "synced" };
+                manager._pendingStatusWrites = new Map([["p1", receipt]]);
+                manager._saveSequence = 0;
+                manager.storage = {
+                    save: jest.fn().mockRejectedValue(new Error("quota exceeded"))
+                };
+                manager.server = {
+                    commitProject: jest.fn((id, repo, key, data, message, callback) =>
+                        callback({ success: true })
+                    )
+                };
+                mockActivity.planet.planet = { OfflineCommitManager: manager };
+                jest.spyOn(gitDropdown, "_getProjectGitData").mockReturnValue({ projectId: "p1" });
+                jest.spyOn(gitDropdown, "_isOffline").mockReturnValue(offline);
+                expect(await gitDropdown._doCommit("repo", "key", "save")).toBe(true);
+                expect(global.fetch).not.toHaveBeenCalled();
+                expect(manager.server.commitProject).toHaveBeenCalledTimes(1);
+                expect(manager.server.commitProject.mock.calls[0]).toEqual([
+                    "p1",
+                    "repo",
+                    "key",
+                    { blocks: ["note1"] },
+                    "save",
+                    expect.any(Function),
+                    true,
+                    expect.any(Number),
+                    false
+                ]);
+                expect(manager._pendingStatusWrites.has("p1")).toBe(true);
+            }
+        );
 
         const savePhases = [
             "disconnected before dispatch",
@@ -1426,6 +1448,47 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
                 expect(commit).not.toHaveBeenCalled();
                 expect(mockActivity.sendAllToTrash).not.toHaveBeenCalled();
                 expect(mockActivity.blocks.loadNewBlocks).not.toHaveBeenCalled();
+            }
+        );
+
+        test.each(["finishedLoading", "loadFailed", "switched"])(
+            "updates revision state only for the completed restore (%s)",
+            async outcome => {
+                mockActivity.blocks.loadNewBlocks.mockReturnValue(7);
+                let projectId = "p1";
+                jest.spyOn(gitDropdown, "_getProjectGitData").mockImplementation(() => ({
+                    projectId
+                }));
+                const saved = jest.spyOn(gitDropdown, "onSaveLocally");
+                const key = gitDropdown._projectKey("mbGitCurrentSha");
+                localStorage.setItem(key, "old");
+                const toast = jest.spyOn(gitDropdown, "_showToast");
+                const restore = gitDropdown._restoreCommit({ sha: "new", projectData: [] }, "New");
+                global.pubsub.emit("finishedLoading", { token: 6 });
+                expect(localStorage.getItem(key)).toBe("old");
+                expect(saved).not.toHaveBeenCalled();
+                expect(toast).not.toHaveBeenCalledWith(expect.any(String), "success");
+
+                if (outcome === "switched") projectId = "p2";
+                mockActivity.prepareExport.mockReturnValue("[]");
+                global.pubsub.emit(outcome === "switched" ? "finishedLoading" : outcome, {
+                    token: 7,
+                    error: new Error("load aborted")
+                });
+                await restore;
+                if (outcome === "finishedLoading") {
+                    expect(saved).toHaveBeenCalledTimes(1);
+                    expect(gitDropdown._getLastSavedHash()).toBe(gitDropdown._simpleHash("[]"));
+                    expect(localStorage.getItem(key)).toBe("new");
+                    expect(toast).toHaveBeenCalledWith(
+                        expect.stringContaining("Traveled back"),
+                        "success"
+                    );
+                } else {
+                    expect(saved).not.toHaveBeenCalled();
+                    expect(localStorage.getItem(key)).toBe("old");
+                    expect(toast).not.toHaveBeenCalledWith(expect.any(String), "success");
+                }
             }
         );
 

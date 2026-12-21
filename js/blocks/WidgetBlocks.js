@@ -1024,13 +1024,17 @@ function setupWidgetBlocks(activity) {
                     return;
                 }
                 const modeBlock = logo.modeBlock;
+                const keySignature = activity.turtles.ithTurtle(turtle).singer.keySignature;
+                const originalKeySignature = Array.isArray(keySignature)
+                    ? keySignature.slice()
+                    : keySignature;
                 _lazyLoadWidget(
                     logo,
                     "modeWidget",
                     _getWidgetDependencies(typeof ModeWidget !== "undefined" ? ModeWidget : null, [
                         "widgets/modewidget"
                     ]),
-                    () => new ModeWidget(activity, undefined, modeBlock),
+                    () => new ModeWidget(activity, undefined, modeBlock, originalKeySignature),
                     undefined,
                     undefined,
                     turtle,

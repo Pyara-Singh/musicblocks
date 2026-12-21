@@ -1156,13 +1156,18 @@ describe("setupWidgetBlocks", () => {
 
         describe("from a clamp listener", () => {
             it("keeps the custom mode binding while another turtle restarts", () => {
-                getBlock("modewidget").flow(["childBlk"], logo, 0, "modeBlk");
+                activity.turtles.ithTurtle(1).singer.keySignature = ["D", "minor"];
+                getBlock("modewidget").flow(["childBlk"], logo, 1, "modeBlk");
                 logo.modeBlock = 5;
                 logo.setTurtleListener.mock.calls[0][2]();
                 logo.modeBlock = null;
-                activity.turtles.ithTurtle(1).runGeneration++;
+                activity.turtles.ithTurtle(1).singer.keySignature[0] = "C";
+                activity.turtles.ithTurtle(0).runGeneration++;
                 loads[0].done();
-                expect(global.ModeWidget).toHaveBeenCalledWith(activity, undefined, 5);
+                expect(global.ModeWidget).toHaveBeenCalledWith(activity, undefined, 5, [
+                    "D",
+                    "minor"
+                ]);
             });
 
             it("keeps the validated meter binding while another turtle restarts", () => {

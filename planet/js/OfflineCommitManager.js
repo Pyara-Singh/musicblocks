@@ -38,10 +38,14 @@ class OfflineCommitManager {
     /**
      * @param {Object} projectStorage   Planet.ProjectStorage instance
      * @param {Object} serverInterface  Planet.ServerInterface instance
+     * @param {Function} [onReconnect]  called after connectivity is restored
+     * @param {Function} [onSyncComplete] called after queued changes reach the server
      */
-    constructor(projectStorage, serverInterface) {
+    constructor(projectStorage, serverInterface, onReconnect, onSyncComplete) {
         this.storage = projectStorage;
         this.server = serverInterface;
+        this._onReconnect = typeof onReconnect === "function" ? onReconnect : null;
+        this._onSyncComplete = typeof onSyncComplete === "function" ? onSyncComplete : null;
 
         // Replay and foreground saves share a single queue per project.
         this._projectOperations = new Map();
@@ -50,7 +54,17 @@ class OfflineCommitManager {
         this._pendingStatusWrites = new Map();
 
         // Auto-trigger on reconnect
-        this._monitor = new NetworkMonitor(() => this._onOnline(), null);
+        this._monitor = new NetworkMonitor(() => {
+            if (this._onReconnect) {
+                try {
+                    this._onReconnect();
+                } catch (err) {
+                    console.warn("[OfflineCommitManager] Reconnect handler failed:", err);
+                }
+            }
+
+            this._onOnline();
+        }, null);
 
         // Bug fix: NetworkMonitor only fires _onOnline() on an offline→online
         // TRANSITION. After a hard refresh (Ctrl+Shift+R) or a normal page reload
@@ -326,6 +340,7 @@ class OfflineCommitManager {
         try {
             const projects = this.storage.data?.Projects || {};
             let syncedCount = 0;
+            let publishedCount = 0;
 
             // Pass 1 — create any pending repos first (each triggers its own syncPending)
             for (const id of Object.keys(projects)) {
@@ -334,6 +349,7 @@ class OfflineCommitManager {
                     try {
                         const result = await this._createPendingRepo(id, pending);
                         syncedCount += result?.synced || 0;
+                        if (!this._hasPendingRepo(id)) publishedCount++;
                     } catch (err) {
                         console.error(
                             `[OfflineCommitManager] Pending repo creation failed for ${id}:`,
@@ -399,6 +415,14 @@ class OfflineCommitManager {
                 console.debug(
                     `[OfflineCommitManager] Auto-sync complete: ${syncedCount} commit(s) pushed to GitHub.`
                 );
+            }
+            // A new repo may be published without any queued commit drafts.
+            if ((syncedCount > 0 || publishedCount > 0) && this._onSyncComplete) {
+                try {
+                    this._onSyncComplete();
+                } catch (err) {
+                    console.warn("[OfflineCommitManager] Sync completion handler failed:", err);
+                }
             }
         } finally {
             this._syncingAll = false;

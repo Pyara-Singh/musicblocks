@@ -847,6 +847,8 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
                     const started = new Promise(resolve => {
                         entered = resolve;
                     });
+                    let intentAtDispatch;
+                    let savesAtDispatch;
                     manager.storage.addCommitDraft = jest.fn(async (id, draft) => {
                         if (draft.message === "A") {
                             entered();
@@ -865,13 +867,12 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
                     });
                     if (phase === "uncertain PUT")
                         global.fetch.mockImplementationOnce(async () => {
+                            savesAtDispatch = manager.storage.save.mock.calls.length;
+                            intentAtDispatch = {
+                                ...manager.storage.data.Projects.p1.commitDrafts[0]
+                            };
                             entered();
                             await pause;
-                            expect(manager.storage.save).toHaveBeenCalled();
-                            expect(manager.storage.data.Projects.p1.commitDrafts[0]).toMatchObject({
-                                message: "A",
-                                reconcileBeforeRetry: true
-                            });
                             return { ok: false, status: 502, text: async () => "{}" };
                         });
                     const toast = jest.spyOn(gitDropdown, "_showToast");
@@ -889,6 +890,13 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
                     expect(mockIframe.contentWindow.postMessage).not.toHaveBeenCalled();
                     release();
                     expect(await Promise.all([first, second])).toEqual([true, true]);
+                    if (phase === "uncertain PUT") {
+                        expect(savesAtDispatch).toBeGreaterThan(0);
+                        expect(intentAtDispatch).toMatchObject({
+                            message: "A",
+                            reconcileBeforeRetry: true
+                        });
+                    }
                     expect(events).toEqual(
                         phase === "uncertain PUT"
                             ? ["stored B"]

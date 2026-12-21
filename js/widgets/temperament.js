@@ -590,7 +590,7 @@ function TemperamentWidget() {
         const canvas = document.createElement("canvas");
         canvas.width = canvasSize;
         canvas.height = canvasSize;
-        canvas.style.width = "100%";
+        canvas.classList.add("mb-w-full");
         canvas.style.maxWidth = canvasSize + "px";
         canvas.style.display = "block";
         canvas.style.margin = "0 auto";
@@ -778,12 +778,12 @@ function TemperamentWidget() {
 
         // ── Table ──
         const tableDiv = document.createElement("div");
-        tableDiv.style.width = "100%";
+        tableDiv.classList.add("mb-w-full");
         tableDiv.style.marginTop = "8px";
         temperamentTableDiv.appendChild(tableDiv);
 
         const table = document.createElement("table");
-        table.style.width = "100%";
+        table.classList.add("mb-w-full");
         table.style.borderCollapse = "collapse";
         table.style.fontSize = "12px";
         tableDiv.appendChild(table);
@@ -801,7 +801,7 @@ function TemperamentWidget() {
             th.textContent = h;
             th.style.border = "1px solid var(--color-border-secondary, #333)";
             th.style.padding = "6px 8px";
-            th.style.textAlign = "center";
+            th.classList.add("mb-text-center");
             th.style.backgroundColor = "var(--color-bg-tertiary, #2a2a3e)";
             th.style.color = "var(--color-text-secondary, #ccc)";
             th.style.fontWeight = "bold";
@@ -830,7 +830,7 @@ function TemperamentWidget() {
             el.style.color = "var(--color-text-primary, #e0e0e0)";
             el.style.border = "1px solid var(--color-border-primary, #555)";
             el.style.borderRadius = "3px";
-            el.style.textAlign = "center";
+            el.classList.add("mb-text-center");
         };
         const _makeEditable = (td, i, getPrev, getNext, getCur, opts, onCommit) => {
             td.style.cursor = _isLocked(i) ? "default" : "text";
@@ -918,7 +918,7 @@ function TemperamentWidget() {
                 for (const td of [tdName, tdStep, tdFreq, tdCents, tdRatio]) {
                     td.style.border = "1px solid var(--color-border-secondary, #333)";
                     td.style.padding = "6px 8px";
-                    td.style.textAlign = "center";
+                    td.classList.add("mb-text-center");
                     td.style.backgroundColor = bgColor;
                     tr.appendChild(td);
                 }
@@ -1052,7 +1052,7 @@ function TemperamentWidget() {
 
         const hint = document.createElement("div");
         hint.textContent = _("scroll for all") + " " + that.pitchNumber + " " + _("pitches");
-        hint.style.textAlign = "center";
+        hint.classList.add("mb-text-center");
         hint.style.fontSize = "11px";
         hint.style.color = "var(--color-text-tertiary, #777)";
         hint.style.marginTop = "4px";
@@ -1670,8 +1670,24 @@ function TemperamentWidget() {
         }
 
         const lines = ["! temperament.scl", "!", data.name, String(data.pitchNumber)];
+        // Close pitches can round to the same cent value, which Scala import rejects.
+        const cents = data.ratios.map(ratio => ratioToCents(ratio, 2));
+        const rounded = cents.map(value => value.toFixed(2));
+        const needsPrecision = rounded.some(
+            (value, i) => i > 0 && Number(value) === Number(rounded[i - 1])
+        );
+        let previous = 1;
         for (let i = 1; i <= data.pitchNumber; i++) {
-            lines.push(ratioToCents(data.ratios[i], 2).toFixed(2));
+            const value = needsPrecision ? cents[i].toFixed(14) : rounded[i];
+            const ratio = Math.pow(2, Number(value) / 1200);
+            if (!(ratio > previous)) {
+                this.activity.errorMsg(
+                    _("Invalid .scl file: pitches must be strictly ascending above 1/1.")
+                );
+                return;
+            }
+            lines.push(value);
+            previous = ratio;
         }
 
         downloadTextFile(
@@ -1969,8 +1985,9 @@ function TemperamentWidget() {
         for (let i = 0; i < this.pitchNumber; i++) {
             const idx = newStack.length;
             if (
+                // 1/3-comma meantone has 19 pitches but is not 19 EDO: it saves
+                // its ratios below, like 1/4-comma meantone.
                 this.inTemperament.startsWith("equal") ||
-                this.inTemperament === "1/3 comma meantone" ||
                 (this.typeOfEdit === "equal" && this.divisions === this.pitchNumber)
             ) {
                 newStack.push([

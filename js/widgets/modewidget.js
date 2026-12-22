@@ -75,11 +75,11 @@ class ModeWidget {
         this.refreshCanvas =
             this._deps.refreshCanvas || this.activity.refreshCanvas.bind(this.activity);
 
-        this._modeBlock = modeBlock !== undefined ? modeBlock : this.logo.modeBlock;
+        this.setWorkspaceBinding(
+            modeBlock !== undefined ? modeBlock : this.logo.modeBlock,
+            keySignature
+        );
         this._locked = false;
-        this._keySignature = keySignature;
-        const initialKey = this._getKeySignature();
-        this._pitch = Array.isArray(initialKey) ? initialKey[0] : String(initialKey).split(" ")[0];
         this._noteValue = 0.333;
         this._undoStack = [];
         this._playing = false;
@@ -967,6 +967,13 @@ class ModeWidget {
     }
 
     // ── Mode display ──────────────────────────────────────────────
+
+    setWorkspaceBinding(modeBlock, keySignature) {
+        this._modeBlock = modeBlock;
+        this._keySignature = keySignature;
+        const key = this._getKeySignature();
+        this._pitch = Array.isArray(key) ? key[0] : String(key).split(" ")[0];
+    }
 
     _getKeySignature() {
         return this._keySignature ?? this.turtles.ithTurtle(0).singer.keySignature;

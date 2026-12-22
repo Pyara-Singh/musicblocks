@@ -257,12 +257,14 @@ function setupWidgetBlocks(activity) {
         const run = logo.runGeneration;
         const generation = logo.turtles.ithTurtle(turtle).runGeneration;
         const currentOwner = () => _widgetCollectionOwners.get(logo)?.[widgetKey] === owner;
+        const canOpen = () =>
+            _isCurrentRun(logo, run, turtle, generation) && (owner.canOpen?.() ?? true);
         _lazyRequire(
             modules,
             () => {
                 if (!currentOwner()) return;
                 if (logo[widgetKey] === "loading") logo[widgetKey] = null;
-                if (!_isCurrentRun(logo, run, turtle, generation)) {
+                if (!canOpen()) {
                     onCancel?.();
                     return;
                 }
@@ -276,7 +278,7 @@ function setupWidgetBlocks(activity) {
             err => {
                 if (!currentOwner()) return;
                 if (logo[widgetKey] === "loading") logo[widgetKey] = null;
-                if (_isCurrentRun(logo, run, turtle, generation)) {
+                if (canOpen()) {
                     onError?.(err);
                     _widgetLoadFailed();
                 } else onCancel?.();
@@ -284,9 +286,9 @@ function setupWidgetBlocks(activity) {
         );
     }
 
-    function _hasValidMeterWidgetInput(logo) {
+    function _hasValidMeterWidgetInput(block) {
         const blockList = activity.blocks.blockList;
-        const meterBlock = blockList[logo._meterBlock];
+        const meterBlock = blockList[block];
         const meterConnections = meterBlock?.connections;
         const beatCountBlock = blockList[meterConnections?.[1]];
         const beatValueBlock = blockList[meterConnections?.[2]];
@@ -831,22 +833,30 @@ function setupWidgetBlocks(activity) {
         flow(args, logo, turtle, blk) {
             logo.insideMeterWidget = true;
             const owner = _claimWidgetCollection(logo, "meterWidget");
-            logo._meterBlock = null;
+            const tur = logo.turtles.ithTurtle(turtle);
+            const collection = { turtle, generation: tur.runGeneration, block: null };
+            logo.meterWidgetCollection = collection;
 
             const listenerName = "_meterwidget_" + turtle + "_" + blk;
             logo.setDispatchBlock(blk, turtle, listenerName);
 
             const resetFlag = () => {
+                if (logo.meterWidgetCollection === collection) logo.meterWidgetCollection = null;
                 logo.insideMeterWidget = false;
             };
 
             const __listener = () => {
-                if (!_hasValidMeterWidgetInput(logo)) {
-                    logo.insideMeterWidget = false;
+                if (logo.meterWidgetCollection !== collection) return;
+                const meterBlock = collection.block;
+                if (
+                    tur.runGeneration !== collection.generation ||
+                    !_hasValidMeterWidgetInput(meterBlock)
+                ) {
+                    resetFlag();
                     return;
                 }
 
-                const meterBlock = logo._meterBlock;
+                logo.meterWidgetCollection = null;
                 _lazyLoadWidget(
                     logo,
                     "meterWidget",
@@ -1007,27 +1017,42 @@ function setupWidgetBlocks(activity) {
         flow(args, logo, turtle, blk) {
             logo.insideModeWidget = true;
             const owner = _claimWidgetCollection(logo, "modeWidget");
+            const tur = logo.turtles.ithTurtle(turtle);
+            const collection = { turtle, generation: tur.runGeneration, block: null };
+            logo.modeWidgetCollection = collection;
 
             const listenerName = "_modewidget_" + turtle + "_" + blk;
             logo.setDispatchBlock(blk, turtle, listenerName);
 
             const resetFlag = () => {
+                if (logo.modeWidgetCollection === collection) logo.modeWidgetCollection = null;
                 logo.insideModeWidget = false;
             };
 
             const __listener = () => {
+                if (logo.modeWidgetCollection !== collection) return;
+                if (tur.runGeneration !== collection.generation) {
+                    resetFlag();
+                    return;
+                }
+                logo.modeWidgetCollection = null;
+                const modeBlock = collection.block;
+                const keySignature = tur.singer.keySignature;
+                const originalKeySignature = Array.isArray(keySignature)
+                    ? keySignature.slice()
+                    : keySignature;
                 // Re-show an already-open widget instead of building a second
                 // instance (duplicate toolbar buttons, overwritten handlers).
                 if (logo.modeWidget && logo.modeWidget !== "loading") {
+                    logo.modeWidget.setWorkspaceBinding(modeBlock, originalKeySignature);
                     logo.modeWidget.widgetWindow.show();
                     resetFlag();
                     return;
                 }
-                const modeBlock = logo.modeBlock;
-                const keySignature = activity.turtles.ithTurtle(turtle).singer.keySignature;
-                const originalKeySignature = Array.isArray(keySignature)
-                    ? keySignature.slice()
-                    : keySignature;
+                // Tuning is shared by the interpreter. A late widget must not adopt
+                // a replacement run's tuning or restore the old tuning over it.
+                const temperament = logo.synth.inTemperament;
+                owner.canOpen = () => logo.synth.inTemperament === temperament;
                 _lazyLoadWidget(
                     logo,
                     "modeWidget",

@@ -348,6 +348,8 @@ class Logo {
         this.arpeggioTurtle = null;
         this.insideModeWidget = false;
         this.insideMeterWidget = false;
+        this.modeWidgetCollection = null;
+        this.meterWidgetCollection = null;
         this.insideTemperament = false;
 
         // pitch-rhythm matrix
@@ -2023,6 +2025,10 @@ class Logo {
         const tur = this.turtles.ithTurtle(turtle);
         if (tur) {
             this.cancelInputRequests(turtle);
+            if (String(this.modeWidgetCollection?.turtle) === String(turtle))
+                this.modeWidgetCollection = null;
+            if (String(this.meterWidgetCollection?.turtle) === String(turtle))
+                this.meterWidgetCollection = null;
             tur._inputWork = [];
             tur._inputHandlerContext = null;
             tur._inputResumeToken = null;
@@ -2122,6 +2128,8 @@ class Logo {
      */
     doStopTurtles() {
         this.cancelInputRequests();
+        this.modeWidgetCollection = null;
+        this.meterWidgetCollection = null;
         this._stopTurtle = true;
         this.runGeneration += 1;
         this.turtles.markAllAsStopped();
@@ -3023,7 +3031,7 @@ class Logo {
                     logo.stepQueue[turtle] = [];
                 }
                 const item = Logo._obtainStepItem(blk, isflow, receivedArg);
-                if (work.resumeToken || work.resetClock) item.execute = execute;
+                if (work.independent || work.resumeToken || work.resetClock) item.execute = execute;
                 logo.stepQueue[turtle].push(item);
             } else if (
                 logo.turtleDelay === 0 &&

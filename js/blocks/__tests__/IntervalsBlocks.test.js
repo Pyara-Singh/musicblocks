@@ -652,14 +652,14 @@ describe("setupIntervalsBlocks", () => {
             );
         });
 
-        it("updates notation inside mode widget", () => {
-            const turtle = { singer: { keySignature: "" } };
-            activity.turtles.ithTurtle = jest.fn(() => turtle);
-            logo.insideModeWidget = true;
+        it("collects the mode binding only from the requesting turtle and run", () => {
+            activity.turtles.ithTurtle = jest.fn(() => ({ runGeneration: 1 }));
+            logo.modeWidgetCollection = { turtle: turtleIndex, generation: 1, block: null };
             activity.blocks.blockList.blkKey2 = { connections: [null, null, "modeConn"] };
+            createdBlocks.setkey2.flow(["C", "major"], logo, Number(turtleIndex) + 1, "blkKey2");
+            expect(logo.modeWidgetCollection.block).toBeNull();
             createdBlocks.setkey2.flow(["E", "dorian"], logo, turtleIndex, "blkKey2");
-            expect(turtle.singer.keySignature).toBe("E major");
-            expect(logo.notation.notationKey).toHaveBeenCalledWith(0, "E", "major");
+            expect(logo.modeWidgetCollection.block).toBe("modeConn");
         });
 
         it("ignores invalid arg length", () => {

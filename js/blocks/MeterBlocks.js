@@ -1500,7 +1500,14 @@ function setupMeterBlocks(activity) {
                 activity.errorMsg(NOINPUTERRORMSG, blk);
             }
 
-            if (logo.insideMeterWidget) logo._meterBlock = blk;
+            const collection = logo.meterWidgetCollection;
+            if (
+                collection &&
+                String(collection.turtle) === String(turtle) &&
+                collection.generation === activity.turtles.ithTurtle(turtle).runGeneration
+            ) {
+                collection.block = blk;
+            }
             if (logo.inMusicKeyboard) {
                 const musicKeyboard = logo.musicKeyboardByTurtle?.[turtle] || logo.musicKeyboard;
                 musicKeyboard.meterArgs = args;

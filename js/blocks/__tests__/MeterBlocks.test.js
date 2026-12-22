@@ -782,12 +782,12 @@ describe("MeterBlocks setup", () => {
 
     it("handles meter changes with defaults and widget state", () => {
         const block = getBlock("meter");
-        logo.insideMeterWidget = true;
+        logo.meterWidgetCollection = { turtle: 1, block: null };
         logo.inMusicKeyboard = true;
 
         block.flow([null, null], logo, 1, "meterBlk");
         expect(activity.errorMsg).toHaveBeenCalledWith(NOINPUTERRORMSG, "meterBlk");
-        expect(logo._meterBlock).toBe("meterBlk");
+        expect(logo.meterWidgetCollection.block).toBe("meterBlk");
         expect(logo.musicKeyboard.meterArgs).toEqual([null, null]);
         expect(Singer.MeterActions.setMeter).toHaveBeenCalledWith(4, 0.25, 1);
 

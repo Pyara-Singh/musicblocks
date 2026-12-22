@@ -643,7 +643,7 @@ describe("setupWidgetBlocks", () => {
             };
             global.MeterWidget.mockClear();
             getBlock("meterwidget").flow(["childBlk"], logo, 0, "meterBlk");
-            logo._meterBlock = 1;
+            logo.meterWidgetCollection.block = 1;
             logo.setTurtleListener.mock.calls[0][2]();
         };
 
@@ -1158,11 +1158,12 @@ describe("setupWidgetBlocks", () => {
             it("keeps the custom mode binding while another turtle restarts", () => {
                 activity.turtles.ithTurtle(1).singer.keySignature = ["D", "minor"];
                 getBlock("modewidget").flow(["childBlk"], logo, 1, "modeBlk");
-                logo.modeBlock = 5;
-                logo.setTurtleListener.mock.calls[0][2]();
+                logo.modeWidgetCollection.block = 5;
                 logo.modeBlock = null;
-                activity.turtles.ithTurtle(1).singer.keySignature[0] = "C";
+                logo.insideModeWidget = false;
                 activity.turtles.ithTurtle(0).runGeneration++;
+                logo.setTurtleListener.mock.calls[0][2]();
+                activity.turtles.ithTurtle(1).singer.keySignature[0] = "C";
                 loads[0].done();
                 expect(global.ModeWidget).toHaveBeenCalledWith(activity, undefined, 5, [
                     "D",
@@ -1177,10 +1178,11 @@ describe("setupWidgetBlocks", () => {
                     3: { name: "number", value: 0.25, connections: [1] }
                 };
                 getBlock("meterwidget").flow(["childBlk"], logo, 0, "meterBlk");
-                logo._meterBlock = 1;
-                logo.setTurtleListener.mock.calls[0][2]();
+                logo.meterWidgetCollection.block = 1;
                 logo._meterBlock = null;
+                logo.insideMeterWidget = false;
                 activity.turtles.ithTurtle(1).runGeneration++;
+                logo.setTurtleListener.mock.calls[0][2]();
                 loads[0].done();
                 expect(global.MeterWidget).toHaveBeenCalledWith(activity, "meterBlk", 0, 1);
             });
@@ -1189,6 +1191,31 @@ describe("setupWidgetBlocks", () => {
                 getBlock("oscilloscope").flow(["childBlk"], logo, 0, "oscBlk");
                 logo.setTurtleListener.mock.calls[0][2]();
             };
+
+            it("cancels Custom Mode if the shared tuning changes while loading", () => {
+                logo.synth.inTemperament = "just intonation";
+                getBlock("modewidget").flow(["childBlk"], logo, 1, "modeBlk");
+                logo.setTurtleListener.mock.calls[0][2]();
+                logo.synth.inTemperament = "equal";
+                activity.turtles.ithTurtle(0).runGeneration++;
+                loads[0].done();
+                expect(logo.modeWidget).toBeNull();
+                expect(logo.insideModeWidget).toBe(false);
+            });
+
+            it("refreshes the binding and key of an existing Mode widget", () => {
+                logo.modeWidget = {
+                    setWorkspaceBinding: jest.fn(),
+                    widgetWindow: { show: jest.fn() }
+                };
+                activity.turtles.ithTurtle(1).singer.keySignature = "E minor";
+                getBlock("modewidget").flow(["childBlk"], logo, 1, "modeBlk");
+                logo.modeWidgetCollection.block = 6;
+                logo.setTurtleListener.mock.calls[0][2]();
+                expect(logo.modeWidget.setWorkspaceBinding).toHaveBeenCalledWith(6, "E minor");
+                expect(logo.modeWidget.widgetWindow.show).toHaveBeenCalled();
+                expect(loads).toHaveLength(0);
+            });
 
             it("opens the widget once the modules arrive", () => {
                 runOscilloscopeListener();
@@ -1697,7 +1724,7 @@ describe("setupWidgetBlocks", () => {
             const block = getBlock(type);
             block.flow(["childBlk"], logo, 0, blk);
             if (type === "meterwidget") {
-                logo._meterBlock = 1;
+                logo.meterWidgetCollection.block = 1;
             }
             const listener = logo.setTurtleListener.mock.calls[0][2];
 
@@ -1717,7 +1744,7 @@ describe("setupWidgetBlocks", () => {
             };
 
             getBlock("meterwidget").flow(["childBlk"], logo, 3, "meterBlk");
-            logo._meterBlock = 1;
+            logo.meterWidgetCollection.block = 1;
             logo.setTurtleListener.mock.calls[0][2]();
 
             expect(global.MeterWidget).toHaveBeenCalledWith(activity, "meterBlk", 3, 1);
@@ -1731,7 +1758,7 @@ describe("setupWidgetBlocks", () => {
 
             const meterWidget = getBlock("meterwidget");
             meterWidget.flow(["childBlk"], logo, 0, "meterBlk");
-            logo._meterBlock = 1;
+            logo.meterWidgetCollection.block = 1;
             const listener = logo.setTurtleListener.mock.calls[0][2];
 
             listener();
@@ -1770,7 +1797,7 @@ describe("setupWidgetBlocks", () => {
 
             const meterWidget = getBlock("meterwidget");
             meterWidget.flow(["childBlk"], logo, 0, "meterBlk");
-            logo._meterBlock = 1;
+            logo.meterWidgetCollection.block = 1;
             const listener = logo.setTurtleListener.mock.calls[0][2];
 
             listener();

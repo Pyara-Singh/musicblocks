@@ -474,6 +474,21 @@ describe("Publisher", () => {
     });
 
     describe("publishProject with already-parsed ProjectData", () => {
+        it("asks the user to retry publishing when creation is queued offline", () => {
+            mockPlanet.ServerInterface.publishProject = jest.fn();
+            document.getElementById("publish-id").value = "proj-1";
+            document.getElementById("publish-title").value = "Song";
+            document.getElementById("publish-description").value = "Description";
+            mockPlanet.ServerInterface.addProject.mockImplementation((data, callback) =>
+                callback({ success: true, offline: true, repository: "placeholder" })
+            );
+            publisher.publishProject();
+            expect(mockPlanet.ServerInterface.publishProject).not.toHaveBeenCalled();
+            expect(document.getElementById("publisher-error").textContent).toContain(
+                "try again when online"
+            );
+        });
+
         it("should correctly extract ProjectSearchKeywords when ProjectData is an already-parsed array", () => {
             const parsedBlocks = [
                 [0, "start", 100, 100, [null, 1, null]],

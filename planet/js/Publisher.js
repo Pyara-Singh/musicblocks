@@ -412,44 +412,71 @@ class Publisher {
                 // ── NO REPO YET: create one, then publish ─────────────────
                 const send = JSON.stringify(submitobj);
 
-                Planet.ServerInterface.addProject(send, createData => {
-                    if (!createData.success) {
-                        this.afterPublishProject(createData, id, title.value, published);
-                        return;
-                    }
+                Planet.ServerInterface.addProject(
+                    send,
+                    createData => {
+                        if (
+                            !createData.success ||
+                            createData.offline ||
+                            !createData.repository ||
+                            !createData.key
+                        ) {
+                            if (
+                                createData.offline ||
+                                createData.error === "OFFLINE_RETRY_REQUIRED" ||
+                                (createData.success && (!createData.repository || !createData.key))
+                            ) {
+                                createData = {
+                                    success: false,
+                                    error: _(
+                                        "Publishing requires a connection. Please try again when online."
+                                    )
+                                };
+                            }
+                            this.afterPublishProject(createData, id, title.value, published);
+                            return;
+                        }
 
-                    const repoName = createData.repository;
-                    const key = createData.key;
+                        const repoName = createData.repository;
+                        const key = createData.key;
 
-                    // Store the repo slug so LocalCard can link to it later.
-                    published.repoName = repoName;
+                        // Store the repo slug so LocalCard can link to it later.
+                        published.repoName = repoName;
 
-                    const descriptionVal =
-                        document.getElementById("publish-description").value || "";
-                    const tagsVal = this.getTags();
-                    Planet.ProjectStorage.addGitRepoData(id, repoName, descriptionVal, tagsVal, key)
-                        .then(() => Planet._postGitState(id))
-                        .catch(e => console.error(e));
+                        const descriptionVal =
+                            document.getElementById("publish-description").value || "";
+                        const tagsVal = this.getTags();
+                        Planet.ProjectStorage.addGitRepoData(
+                            id,
+                            repoName,
+                            descriptionVal,
+                            tagsVal,
+                            key
+                        )
+                            .then(() => Planet._postGitState(id))
+                            .catch(e => console.error(e));
 
-                    // Capture the thumbnail at publish time (canonical image).
-                    const thumbnailVal = this.ProjectTable[id].ProjectImage || null;
+                        // Capture the thumbnail at publish time (canonical image).
+                        const thumbnailVal = this.ProjectTable[id].ProjectImage || null;
 
-                    Planet.ServerInterface.publishProject(
-                        repoName,
-                        key,
-                        publishData => {
-                            const combined = {
-                                success: publishData.success,
-                                error: publishData.error || null
-                            };
-                            this.afterPublishProject(combined, id, title.value, published);
-                        },
-                        undefined, // projectName already set during /create
-                        undefined, // description already set during /create
-                        undefined, // tags already set during /create
-                        thumbnailVal // canonical thumbnail = canvas state right now
-                    );
-                });
+                        Planet.ServerInterface.publishProject(
+                            repoName,
+                            key,
+                            publishData => {
+                                const combined = {
+                                    success: publishData.success,
+                                    error: publishData.error || null
+                                };
+                                this.afterPublishProject(combined, id, title.value, published);
+                            },
+                            undefined, // projectName already set during /create
+                            undefined, // description already set during /create
+                            undefined, // tags already set during /create
+                            thumbnailVal // canonical thumbnail = canvas state right now
+                        );
+                    },
+                    false
+                );
             }
         }
     }
@@ -584,10 +611,7 @@ class Publisher {
         const Planet = this.Planet;
 
         if (!Planet.ConnectedToServer) {
-            // Keep the form intact so the student can still queue a publish offline.
-            // The OfflineCommitManager will replay the POST /create + /publish when
-            // connectivity returns. Show a dismissible amber banner instead of
-            // removing the form entirely.
+            // Keep the form available so details can be entered while offline.
             const banner = document.createElement("div");
             banner.id = "publisher-offline-banner";
             banner.style.cssText =
@@ -597,7 +621,7 @@ class Publisher {
                 `<svg viewBox="0 0 24 24" fill="white" width="16" height="16" style="flex-shrink:0;margin-top:1px">` +
                 `<path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/>` +
                 `</svg>` +
-                `<span>You're currently offline. You can still fill in the details — your project will be queued and published automatically when you reconnect.</span>`;
+                `<span>You're currently offline. You can fill in the details, then publish when your connection returns.</span>`;
             const content = document.getElementById("publisher-content");
             if (content) content.insertBefore(banner, content.firstChild);
         }

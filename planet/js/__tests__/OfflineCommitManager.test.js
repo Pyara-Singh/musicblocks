@@ -325,6 +325,23 @@ describe("OfflineCommitManager", () => {
     });
 
     describe("Automatic On-Reconnect Sync (_onOnline)", () => {
+        test("keeps pending creation when the server reports only an offline placeholder", async () => {
+            const pending = { status: "pending", repoName: "song", projectName: "Song" };
+            storage.data.Projects.p1.pendingRepoCreation = pending;
+            server.addProject.mockImplementation((payload, callback) =>
+                callback({ success: true, offline: true, repository: "placeholder" })
+            );
+            const result = await manager._createPendingRepo("p1", pending);
+            expect(result.success).toBe(false);
+            expect(server.addProject).toHaveBeenCalledWith(
+                expect.any(String),
+                expect.any(Function),
+                false
+            );
+            expect(storage.clearPendingRepoCreation).not.toHaveBeenCalled();
+            expect(storage.addGitRepoData).not.toHaveBeenCalled();
+        });
+
         test("creates pending repos first, updates GitRepoData, and syncs all drafts", async () => {
             storage.data.Projects.p_off = {
                 ProjectName: "Offline Song",

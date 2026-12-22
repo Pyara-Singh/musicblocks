@@ -232,10 +232,10 @@ class OfflineCommitManager {
         });
 
         const result = await new Promise(resolve => {
-            this.server.addProject(payload, resolve);
+            this.server.addProject(payload, resolve, false);
         });
 
-        if (!result || !result.success) {
+        if (!result || !result.success || result.offline || !result.repository || !result.key) {
             console.error(
                 `[OfflineCommitManager] Failed to create pending repo for project ${projectId}:`,
                 result?.error

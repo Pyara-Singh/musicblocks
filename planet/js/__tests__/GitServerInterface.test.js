@@ -62,6 +62,15 @@ describe("ServerInterface - Git Endpoints & Integration", () => {
         server.cacheInitialized = true;
     });
 
+    test("offline create with queuing disabled never changes the current project", async () => {
+        mockOfflineManager.isOnline = false;
+        mockOfflineManager.queueRepoCreation = jest.fn();
+        const callback = jest.fn();
+        await server.addProject(JSON.stringify({ ProjectName: "Other" }), callback, false);
+        expect(callback).toHaveBeenCalledWith({ success: false, error: "OFFLINE_RETRY_REQUIRED" });
+        expect(mockOfflineManager.queueRepoCreation).not.toHaveBeenCalled();
+    });
+
     describe("editProject", () => {
         test("calls PUT /edit and invalidates project cache on success", async () => {
             const mockPost = jest

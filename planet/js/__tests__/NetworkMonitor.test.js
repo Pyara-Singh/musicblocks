@@ -103,6 +103,42 @@ describe("NetworkMonitor", () => {
     });
 
     describe("State transitions and callbacks", () => {
+        test("ignores a stale failed probe after a newer successful probe", async () => {
+            let finishOld;
+            mockFetch.mockImplementationOnce(
+                () =>
+                    new Promise(resolve => {
+                        finishOld = resolve;
+                    })
+            );
+            const onOffline = jest.fn();
+            const monitor = new NetworkMonitor(null, onOffline);
+            expect(await monitor.forceProbe()).toBe(true);
+            finishOld({ ok: false, status: 503 });
+            await Promise.resolve();
+            await Promise.resolve();
+            expect(monitor.isOnline).toBe(true);
+            expect(onOffline).not.toHaveBeenCalled();
+            monitor.destroy();
+        });
+
+        test("does not notify listeners after destruction", async () => {
+            let finish;
+            mockFetch.mockImplementationOnce(
+                () =>
+                    new Promise(resolve => {
+                        finish = resolve;
+                    })
+            );
+            const offline = jest.fn();
+            const monitor = new NetworkMonitor(null, offline);
+            monitor.destroy();
+            finish({ ok: false, status: 503 });
+            await Promise.resolve();
+            await Promise.resolve();
+            expect(offline).not.toHaveBeenCalled();
+        });
+
         test.each([404, 405])("stays online when HEAD /health returns HTTP %i", async status => {
             const onOffline = jest.fn();
             mockFetch.mockResolvedValue({ ok: false, status });

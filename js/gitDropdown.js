@@ -891,6 +891,7 @@ class GitDropdownUI {
                           send
                       )
                     : await send();
+                if (!server && result.skipped) return saveOffline();
                 if (!result.success) {
                     if (result.error === "LOCAL_COPY_NOT_KEPT") {
                         this._showToast(
@@ -1065,7 +1066,8 @@ class GitDropdownUI {
         if (!server)
             planetIframe.contentWindow.postMessage(
                 {
-                    type: "MB_OFFLINE_COMMIT",
+                    // Older Planet frames ignore the hold flag on the legacy message.
+                    type: reconcileBeforeRetry ? "MB_OFFLINE_COMMIT_HELD" : "MB_OFFLINE_COMMIT",
                     requestId,
                     // Pass the project ID so Planet.js can find the right project in IndexedDB.
                     // This covers the case where the project was created online and the iframe
@@ -1075,8 +1077,7 @@ class GitDropdownUI {
                     hashedKey,
                     projectData,
                     commitMessage,
-                    saveOrder,
-                    reconcileBeforeRetry
+                    saveOrder
                 },
                 "*"
             );
@@ -1113,9 +1114,13 @@ class GitDropdownUI {
         } catch (e) {
             console.error("[GitDropdownUI] offline commit failed:", e);
             this._showToast(
-                server
-                    ? _("Could not save the draft locally. Please try again.")
-                    : _("Offline save timed out — please try again."),
+                reconcileBeforeRetry
+                    ? _(
+                          "Upload status is unknown and no local copy was confirmed. Keep this tab open and save a local copy."
+                      )
+                    : server
+                      ? _("Could not save the draft locally. Please try again.")
+                      : _("Offline save timed out — please try again."),
                 "error"
             );
         }

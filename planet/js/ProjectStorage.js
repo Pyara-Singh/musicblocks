@@ -279,8 +279,8 @@ class ProjectStorage {
      * @returns {number}
      */
     getPendingDraftCount(id) {
-        const drafts = this.data.Projects[id]?.commitDrafts || [];
-        return drafts.filter(d => d.status === "pending").length;
+        const drafts = this.data.Projects[id]?.commitDrafts;
+        return Array.isArray(drafts) ? drafts.filter(d => d.status === "pending").length : 0;
     }
 
     /**
@@ -291,22 +291,7 @@ class ProjectStorage {
      * @returns {Promise<boolean>} true if saved, false if capped
      */
     async addCommitDraft(id, draft) {
-        if (!this.data.Projects[id]) return false;
-
-        // Ensure the field exists on older project entries loaded from storage
-        if (!Array.isArray(this.data.Projects[id].commitDrafts)) {
-            this.data.Projects[id].commitDrafts = [];
-        }
-
-        const pendingCount = this.getPendingDraftCount(id);
-        if (pendingCount >= 5) {
-            // Cap reached — caller must show a blocking message to the student
-            return false;
-        }
-
-        this.data.Projects[id].commitDrafts.push(draft);
-        await this.save();
-        return true;
+        return this.save(undefined, { projectId: id, draft });
     }
 
     /**
@@ -524,10 +509,16 @@ class ProjectStorage {
         }
     }
 
-    async save(outcome) {
+    async save(outcome, newDraft) {
         const run = this._saveQueue.then(async () => {
             this._saveInProgress = true;
             try {
+                if (
+                    newDraft &&
+                    (!this.data.Projects[newDraft.projectId] ||
+                        this.getPendingDraftCount(newDraft.projectId) >= 5)
+                )
+                    return false;
                 // Write backup of current persisted data before overwriting primary.
                 let existing = await this.get(this.LocalStorageKey);
                 if (outcome?.outcome === "pending") {
@@ -556,8 +547,26 @@ class ProjectStorage {
                     }
                 }
 
-                await this.set(this.LocalStorageKey, this.data);
+                if (newDraft) {
+                    const { projectId, draft } = newDraft;
+                    const project = this.data.Projects[projectId];
+                    if (!project) return false;
+                    // Persist the draft before adding it to the live replay queue.
+                    const drafts = Array.isArray(project.commitDrafts) ? project.commitDrafts : [];
+                    await this.set(this.LocalStorageKey, {
+                        ...this.data,
+                        Projects: {
+                            ...this.data.Projects,
+                            [projectId]: { ...project, commitDrafts: [...drafts, draft] }
+                        }
+                    });
+                    if (!Array.isArray(project.commitDrafts)) project.commitDrafts = [];
+                    project.commitDrafts.push(draft);
+                } else {
+                    await this.set(this.LocalStorageKey, this.data);
+                }
                 this.TimeLastSaved = Date.now();
+                if (newDraft) return true;
             } finally {
                 this._saveInProgress = false;
             }

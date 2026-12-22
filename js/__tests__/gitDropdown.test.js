@@ -83,7 +83,10 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
                                 })
                             );
                         }, 5);
-                    } else if (msg.type === "MB_OFFLINE_COMMIT") {
+                    } else if (
+                        msg.type === "MB_OFFLINE_COMMIT" ||
+                        msg.type === "MB_OFFLINE_COMMIT_HELD"
+                    ) {
                         setTimeout(() => {
                             window.dispatchEvent(
                                 new MessageEvent("message", {
@@ -1216,7 +1219,7 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
             expect(fallback.mock.calls[0][7]).toBe(true);
         });
 
-        test("falls back to an offline draft when the network drops mid-commit", async () => {
+        test("sends uncertain writes only through the held-draft message", async () => {
             jest.spyOn(gitDropdown, "_isOffline").mockReturnValue(false);
             global.fetch.mockRejectedValueOnce(new TypeError("Failed to fetch"));
 
@@ -1224,12 +1227,16 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
 
             expect(mockIframe.contentWindow.postMessage).toHaveBeenCalledWith(
                 expect.objectContaining({
-                    type: "MB_OFFLINE_COMMIT",
+                    type: "MB_OFFLINE_COMMIT_HELD",
                     commitMessage: "Network drop"
                 }),
                 "*"
             );
             expect(saved).toBe(true);
+            expect(mockIframe.contentWindow.postMessage).not.toHaveBeenCalledWith(
+                expect.objectContaining({ type: "MB_OFFLINE_COMMIT" }),
+                expect.anything()
+            );
         });
 
         test("reports a permission failure when the server rejects the commit", async () => {
@@ -2118,7 +2125,7 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
             await gitDropdown._doCommit("guitar-song", "guitar-key", "Lost connection");
 
             expect(mockIframe.contentWindow.postMessage).toHaveBeenCalledWith(
-                expect.objectContaining({ type: "MB_OFFLINE_COMMIT", projectId: "guitar" }),
+                expect.objectContaining({ type: "MB_OFFLINE_COMMIT_HELD", projectId: "guitar" }),
                 "*"
             );
         });

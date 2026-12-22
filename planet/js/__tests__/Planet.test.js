@@ -853,6 +853,8 @@ describe("Planet", () => {
         it.each([
             ["success", false],
             ["success", true],
+            ["legacy held", true],
+            ["callback then rejection", true],
             ["cap", false],
             ["cap", true],
             ["rejected", false],
@@ -860,19 +862,24 @@ describe("Planet", () => {
         ])(
             "echoes offline save request IDs on %s with uncertainty=%s",
             async (outcome, uncertain) => {
+                const saved = ["success", "legacy held", "callback then rejection"].includes(
+                    outcome
+                );
                 const listener = jest.spyOn(window, "addEventListener");
                 mockProjectStorage.getCurrentProjectID = jest.fn(() => null);
                 mockServerInterface.commitProject = jest.fn(
                     (id, repo, key, data, message, callback) => {
                         if (outcome === "rejected") return Promise.reject(new Error("disk"));
                         callback(
-                            outcome === "success"
+                            saved
                                 ? { success: true }
                                 : {
                                       success: false,
                                       error: "OFFLINE_DRAFT_CAP_REACHED"
                                   }
                         );
+                        if (outcome === "callback then rejection")
+                            return Promise.reject(new Error("late failure"));
                     }
                 );
                 await planet.init();
@@ -883,9 +890,12 @@ describe("Planet", () => {
                     origin: window.location.origin,
                     source,
                     data: {
-                        type: "MB_OFFLINE_COMMIT",
+                        type:
+                            uncertain && outcome !== "legacy held"
+                                ? "MB_OFFLINE_COMMIT_HELD"
+                                : "MB_OFFLINE_COMMIT",
+                        reconcileBeforeRetry: outcome === "legacy held",
                         requestId: "request-C",
-                        reconcileBeforeRetry: uncertain,
                         saveOrder: 424242,
                         repoName: "repo",
                         projectId: outcome === "missing project" ? null : "project"
@@ -896,8 +906,8 @@ describe("Planet", () => {
                     expect.objectContaining({
                         type: "MB_OFFLINE_COMMIT_RESULT",
                         requestId: "request-C",
-                        success: outcome === "success",
-                        ...(outcome === "success"
+                        success: saved,
+                        ...(saved
                             ? {}
                             : {
                                   error:

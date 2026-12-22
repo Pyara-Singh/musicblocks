@@ -429,7 +429,7 @@ class Planet {
             // ── Offline commit — save draft when server is unreachable ────
             // Posted by gitDropdown.js when it detects the backend is down.
             // Payload: { type, projectId, repoName, hashedKey, projectData, commitMessage }
-            if (e.data.type === "MB_OFFLINE_COMMIT") {
+            if (e.data.type === "MB_OFFLINE_COMMIT" || e.data.type === "MB_OFFLINE_COMMIT_HELD") {
                 const {
                     projectId,
                     repoName,
@@ -437,8 +437,7 @@ class Planet {
                     projectData,
                     commitMessage,
                     saveOrder,
-                    requestId,
-                    reconcileBeforeRetry
+                    requestId
                 } = e.data;
                 const id = projectId || this.ProjectStorage.getCurrentProjectID();
                 if (!id || !this.ServerInterface) {
@@ -472,7 +471,8 @@ class Planet {
                         reply,
                         true,
                         saveOrder,
-                        reconcileBeforeRetry
+                        e.data.type === "MB_OFFLINE_COMMIT_HELD" ||
+                            e.data.reconcileBeforeRetry === true
                     );
                 } catch (_) {
                     reply({ success: false, error: "LOCAL_SAVE_FAILED" });

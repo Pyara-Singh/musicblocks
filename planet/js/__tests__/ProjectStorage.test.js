@@ -110,6 +110,33 @@ describe("ProjectStorage", () => {
     });
 
     describe("save()", () => {
+        it("excludes a failed draft from later saves and replay", async () => {
+            storage.data = { Projects: { p: {} } };
+            const failed = { id: "failed", status: "pending" };
+            const newer = { id: "newer", status: "pending" };
+            let startWrite;
+            const writing = new Promise(resolve => {
+                startWrite = resolve;
+            });
+            let rejectWrite;
+            mockLocalforage.setItem.mockImplementationOnce(
+                () =>
+                    new Promise((resolve, reject) => {
+                        rejectWrite = reject;
+                        startWrite();
+                    })
+            );
+            const failure = expect(storage.addCommitDraft("p", failed)).rejects.toThrow("quota");
+            await writing;
+            expect(storage.getPendingDraftCount("p")).toBe(0);
+            const second = storage.addCommitDraft("p", newer);
+            rejectWrite(new Error("quota"));
+            await failure;
+            await expect(second).resolves.toBe(true);
+            const saved = await storage.get(storage.LocalStorageKey);
+            expect(saved.Projects.p.commitDrafts).toEqual([newer]);
+        });
+
         it("does not acknowledge an upload outcome when its backup cannot be updated", async () => {
             const draft = {
                 id: "a",

@@ -222,6 +222,9 @@ class OfflineCommitManager {
      * @returns {Promise<{ success: boolean, synced: number }>}
      */
     async _createPendingRepo(projectId, pendingCreation) {
+        if (this.storage.data?.Projects?.[projectId]?.recoveredPendingOperations) {
+            return { success: false, synced: 0, error: "RECOVERED_OPERATIONS_PAUSED" };
+        }
         // Sort drafts oldest-first; the first draft's data becomes the initial commit
         const drafts = (this.storage.data?.Projects?.[projectId]?.commitDrafts || [])
             .filter(d => d.status === "pending")
@@ -463,6 +466,9 @@ class OfflineCommitManager {
      * @returns {Promise<{ success: boolean, synced: number, error?: string }>}
      */
     async syncPending(projectId, repoName, hashedKey) {
+        if (this.storage.data?.Projects?.[projectId]?.recoveredPendingOperations) {
+            return { success: false, synced: 0, error: "RECOVERED_OPERATIONS_PAUSED" };
+        }
         if (this._syncingProjects[projectId]) {
             console.debug(
                 `[OfflineCommitManager] Sync already in progress for project ${projectId}, skipping.`

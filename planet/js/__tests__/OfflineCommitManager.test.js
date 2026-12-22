@@ -363,6 +363,25 @@ describe("OfflineCommitManager", () => {
     });
 
     describe("Automatic On-Reconnect Sync (_onOnline)", () => {
+        test("does not replay recovered drafts or create recovered repositories without review", async () => {
+            const pending = { status: "pending", repoName: "repo", projectName: "Song" };
+            storage.data.Projects.p1.pendingRepoCreation = pending;
+            storage.data.Projects.p1.commitDrafts = [
+                { id: "d", status: "pending", data: "old", timestamp: 1 }
+            ];
+            storage.data.Projects.p1.recoveredPendingOperations = true;
+            const creation = await manager._createPendingRepo("p1", pending);
+            const sync = await manager.syncPending("p1", "repo", "key");
+            expect(creation).toMatchObject({
+                success: false,
+                error: "RECOVERED_OPERATIONS_PAUSED"
+            });
+            expect(sync).toMatchObject({ success: false, error: "RECOVERED_OPERATIONS_PAUSED" });
+            expect(server.addProject).not.toHaveBeenCalled();
+            expect(server.editProject).not.toHaveBeenCalled();
+            expect(storage.data.Projects.p1.commitDrafts[0].data).toBe("old");
+        });
+
         test("notifies only after queued commits actually sync", async () => {
             const onSyncComplete = jest.fn();
 

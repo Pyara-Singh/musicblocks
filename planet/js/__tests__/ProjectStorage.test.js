@@ -63,6 +63,12 @@ describe("ProjectStorage", () => {
     });
 
     describe("constructor", () => {
+        it("exports the storage validator without changing the class export", () => {
+            expect(ProjectStorage.isValidProjectStorage({ Projects: {} })).toBe(true);
+            expect(ProjectStorage.isValidProjectStorage({ Projects: [] })).toBe(false);
+            expect(ProjectStorage.isValidProjectStorage(null)).toBe(false);
+        });
+
         it("should initialize with correct default properties", () => {
             expect(storage.LocalStorageKey).toBe("ProjectData");
             expect(storage.BackupStorageKey).toBe("ProjectData_backup");
@@ -239,6 +245,39 @@ describe("ProjectStorage", () => {
     });
 
     describe("restore()", () => {
+        it("persists a hold on recovered pending drafts and repository creations", async () => {
+            const backup = {
+                Projects: {
+                    a: {
+                        ProjectName: "A",
+                        commitDrafts: [{ id: "d", status: "pending", data: "song" }]
+                    },
+                    b: {
+                        ProjectName: "B",
+                        pendingRepoCreation: { status: "pending", repoName: "repo" },
+                        GitRepoData: { repoName: "repo", hashedKey: "key" }
+                    },
+                    c: { ProjectName: "C", commitDrafts: [{ status: "synced" }] },
+                    d: {
+                        ProjectName: "D",
+                        pendingRepoCreation: { status: "pending", repoName: "new" },
+                        GitRepoData: { repoName: "new", hashedKey: "" }
+                    }
+                }
+            };
+            await storage.set(storage.BackupStorageKey, backup);
+            mockLocalforage._store[storage.LocalStorageKey] = "{}";
+            await storage.restore();
+            expect(storage.data.Projects.a.recoveredPendingOperations).toBe(true);
+            expect(storage.data.Projects.a.commitDrafts[0].data).toBe("song");
+            expect(storage.data.Projects.b.pendingRepoCreation).toBeNull();
+            expect(storage.data.Projects.b.GitRepoData.hashedKey).toBe("key");
+            expect(storage.data.Projects.b.recoveredPendingOperations).toBeUndefined();
+            expect(storage.data.Projects.c.recoveredPendingOperations).toBeUndefined();
+            expect(storage.data.Projects.d.recoveredPendingOperations).toBe(true);
+            expect(await storage.get(storage.LocalStorageKey)).toEqual(storage.data);
+        });
+
         it.each([{ Projects: null }, {}, { Projects: [] }, [], 42])(
             "recovers a valid backup when primary has an invalid structure: %j",
             async primary => {

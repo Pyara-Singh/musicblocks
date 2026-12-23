@@ -951,6 +951,11 @@ function setupWidgetBlocks(activity) {
             };
 
             const __listener = () => {
+                if (
+                    !logo.inOscilloscope ||
+                    _widgetCollectionOwners.get(logo)?.Oscilloscope !== owner
+                )
+                    return;
                 _lazyLoadWidget(
                     logo,
                     "Oscilloscope",
@@ -1019,6 +1024,7 @@ function setupWidgetBlocks(activity) {
             const owner = _claimWidgetCollection(logo, "modeWidget");
             const tur = logo.turtles.ithTurtle(turtle);
             const collection = { turtle, generation: tur.runGeneration, block: null };
+            const temperamentGeneration = logo.temperamentGeneration;
             logo.modeWidgetCollection = collection;
 
             const listenerName = "_modewidget_" + turtle + "_" + blk;
@@ -1031,7 +1037,10 @@ function setupWidgetBlocks(activity) {
 
             const __listener = () => {
                 if (logo.modeWidgetCollection !== collection) return;
-                if (tur.runGeneration !== collection.generation) {
+                if (
+                    tur.runGeneration !== collection.generation ||
+                    logo.temperamentGeneration !== temperamentGeneration
+                ) {
                     resetFlag();
                     return;
                 }
@@ -1044,7 +1053,6 @@ function setupWidgetBlocks(activity) {
                 // Re-show an already-open widget instead of building a second
                 // instance (duplicate toolbar buttons, overwritten handlers).
                 if (logo.modeWidget && logo.modeWidget !== "loading") {
-                    logo.modeWidget.setWorkspaceBinding(modeBlock, originalKeySignature);
                     logo.modeWidget.widgetWindow.show();
                     resetFlag();
                     return;
@@ -1052,7 +1060,9 @@ function setupWidgetBlocks(activity) {
                 // Tuning is shared by the interpreter. A late widget must not adopt
                 // a replacement run's tuning or restore the old tuning over it.
                 const temperament = logo.synth.inTemperament;
-                owner.canOpen = () => logo.synth.inTemperament === temperament;
+                owner.canOpen = () =>
+                    logo.temperamentGeneration === temperamentGeneration &&
+                    logo.synth.inTemperament === temperament;
                 _lazyLoadWidget(
                     logo,
                     "modeWidget",
@@ -1422,6 +1432,7 @@ function setupWidgetBlocks(activity) {
             if (interruption) return interruption;
 
             logo.inPitchDrumMatrix = true;
+            const owner = _claimWidgetCollection(logo, "pitchDrumMatrix");
             logo.pitchDrumMatrix.blockNo = blk;
             logo.pitchDrumMatrix.rowLabels = [];
             logo.pitchDrumMatrix.rowArgs = [];
@@ -1432,6 +1443,11 @@ function setupWidgetBlocks(activity) {
             logo.setDispatchBlock(blk, turtle, listenerName);
 
             const __listener = () => {
+                if (
+                    !logo.inPitchDrumMatrix ||
+                    _widgetCollectionOwners.get(logo)?.pitchDrumMatrix !== owner
+                )
+                    return;
                 logo.inPitchDrumMatrix = false;
                 if (
                     logo.pitchDrumMatrix.drums.length === 0 ||

@@ -5137,6 +5137,21 @@ describe("Logo clearTurtleRun", () => {
     let mockActivity;
     let turtle0;
 
+    test("runs a handler buffered before terminal Input stops the flow", () => {
+        jest.useFakeTimers();
+        try {
+            turtle0._inputRequest = { runGeneration: turtle0.runGeneration, continuation: null };
+            turtle0.queue.push(new Queue(4, 1, 0, ["event"]));
+            jest.spyOn(logo, "runFromBlockNow").mockImplementation(() => {});
+            logo.clearTurtleRun(0);
+            jest.runOnlyPendingTimers();
+            expect(logo.runFromBlockNow).toHaveBeenCalledWith(logo, 0, 4, false, ["event"]);
+            expect(turtle0.queue).toHaveLength(0);
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
     beforeEach(() => {
         setupLogoEnv();
         turtle0 = createMockTurtle();

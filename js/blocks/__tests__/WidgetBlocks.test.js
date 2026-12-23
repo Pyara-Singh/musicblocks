@@ -1203,7 +1203,7 @@ describe("setupWidgetBlocks", () => {
                 expect(logo.insideModeWidget).toBe(false);
             });
 
-            it("refreshes the binding and key of an existing Mode widget", () => {
+            it("keeps the editor bound to its original mode when reopening it", () => {
                 logo.modeWidget = {
                     setWorkspaceBinding: jest.fn(),
                     widgetWindow: { show: jest.fn() }
@@ -1212,8 +1212,23 @@ describe("setupWidgetBlocks", () => {
                 getBlock("modewidget").flow(["childBlk"], logo, 1, "modeBlk");
                 logo.modeWidgetCollection.block = 6;
                 logo.setTurtleListener.mock.calls[0][2]();
-                expect(logo.modeWidget.setWorkspaceBinding).toHaveBeenCalledWith(6, "E minor");
+                expect(logo.modeWidget.setWorkspaceBinding).not.toHaveBeenCalled();
                 expect(logo.modeWidget.widgetWindow.show).toHaveBeenCalled();
+                expect(loads).toHaveLength(0);
+            });
+
+            it("discards a Custom Mode collection interrupted by a tuning reset", () => {
+                getBlock("modewidget").flow(["childBlk"], logo, 1, "modeBlk");
+                logo.temperamentGeneration = 1;
+                logo.setTurtleListener.mock.calls[0][2]();
+                expect(loads).toHaveLength(0);
+                expect(logo.insideModeWidget).toBe(false);
+            });
+
+            it("does not open an Oscilloscope after a refresh ended collection", () => {
+                getBlock("oscilloscope").flow(["childBlk"], logo, 0, "oscBlk");
+                logo.inOscilloscope = false;
+                logo.setTurtleListener.mock.calls[0][2]();
                 expect(loads).toHaveLength(0);
             });
 

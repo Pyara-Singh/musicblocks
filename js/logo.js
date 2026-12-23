@@ -1681,7 +1681,7 @@ class Logo {
                     work.resumeToken = tur._inputResumeToken;
                     this.runFromBlock(this, turtle, work.blk, work.flow, work.arg, work);
                 } else {
-                    this._finishTurtle(this, turtle, 0);
+                    this._finishTurtle(this, turtle, 0, true);
                 }
             }
             return;
@@ -1969,6 +1969,7 @@ class Logo {
 
     resetTemperament() {
         // Every run starts in equal temperament until a set temperament block runs.
+        this.temperamentGeneration = (this.temperamentGeneration || 0) + 1;
         this._userTemperament = null;
         this.temperamentSelected = [];
         this.synth.startingPitch = "C4";
@@ -3695,13 +3696,32 @@ class Logo {
      * @param {number} queueStart - Queue depth the flow was started from.
      * @returns {void}
      */
-    _finishTurtle(logo, turtle, queueStart) {
+    _finishTurtle(logo, turtle, queueStart, resumeQueue = false) {
         const tur = logo.turtles.ithTurtle(turtle);
         if (
             tur._inputRequest &&
             tur._inputRequest.runGeneration === tur.runGeneration &&
             !logo.stopTurtle
         ) {
+            return;
+        }
+        if (resumeQueue && tur.queue.length > queueStart && !logo.stopTurtle) {
+            const entry = logo.deps.utils.last(tur.queue);
+            const { blk, args } = entry;
+            if (entry.count === 1) {
+                tur.queue.pop();
+                Queue.recycle(entry);
+            } else {
+                entry.count--;
+            }
+            tur._inputResumeToken = {};
+            logo.runFromBlock(logo, turtle, blk, false, args, {
+                blk,
+                flow: false,
+                arg: args,
+                resumeToken: tur._inputResumeToken,
+                handlerContext: tur._inputHandlerContext
+            });
             return;
         }
         if (tur._inputHandlerContext) {

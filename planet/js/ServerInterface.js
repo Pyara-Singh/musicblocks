@@ -839,7 +839,7 @@ class ServerInterface {
                 return;
             }
 
-            this.saveKey(response.repository, response.key);
+            if (!replay) this.saveKey(response.repository, response.key);
 
             callback({ success: true, key: response.key, repository: response.repository });
         } catch (err) {

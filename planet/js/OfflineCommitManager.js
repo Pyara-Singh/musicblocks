@@ -222,7 +222,7 @@ class OfflineCommitManager {
      * @returns {Promise<{ success: boolean, synced: number }>}
      */
     async _createPendingRepo(projectId, pendingCreation) {
-        if (pendingCreation.creationUnconfirmed) {
+        if (pendingCreation.creationUnconfirmed && !pendingCreation.confirmedRepository) {
             return { success: false, synced: 0, error: "CREATE_UNCONFIRMED" };
         }
         // Sort drafts oldest-first; the first draft's data becomes the initial commit
@@ -248,11 +248,13 @@ class OfflineCommitManager {
             repoName: pendingCreation.repoName // pre-generated, GitHub-safe
         });
 
-        const result = await new Promise(resolve => {
-            Promise.resolve(this.server.addProject(payload, resolve, false, true)).catch(() =>
-                resolve({ success: false, error: "CREATE_UNCONFIRMED" })
-            );
-        });
+        const result =
+            pendingCreation.confirmedRepository ||
+            (await new Promise(resolve => {
+                Promise.resolve(this.server.addProject(payload, resolve, false, true)).catch(() =>
+                    resolve({ success: false, error: "CREATE_UNCONFIRMED" })
+                );
+            }));
 
         if (
             result?.error === "CREATE_UNCONFIRMED" &&
@@ -280,6 +282,16 @@ class OfflineCommitManager {
         const actualRepoName = result.repository;
         const realKey = result.key;
 
+        pendingCreation.confirmedRepository = {
+            success: true,
+            repository: actualRepoName,
+            key: realKey
+        };
+        await this.storage.save();
+
+        const syncResult = await this.syncPending(projectId, actualRepoName, realKey);
+        if (!syncResult.success || !stillPending()) return syncResult;
+
         if (actualRepoName !== pendingCreation.repoName) {
             // Unexpected name change — update GitRepoData and notify parent window
             console.warn(
@@ -301,6 +313,7 @@ class OfflineCommitManager {
         if (!stillPending()) return { success: false, synced: 0 };
         await this.storage.clearPendingRepoCreation(projectId);
         if (!this.storage.data?.Projects?.[projectId]) return { success: false, synced: 0 };
+        this.server.saveKey?.(actualRepoName, realKey);
 
         // All drafts (including the first) are pushed as proper named commits
         // via syncPending — do NOT mark any draft as synced here.
@@ -322,7 +335,6 @@ class OfflineCommitManager {
         );
 
         // Push ALL drafts (draft 1, 2, 3, …) to the real repo as proper commits
-        const syncResult = await this.syncPending(projectId, actualRepoName, realKey);
         return {
             success: syncResult.success,
             synced: syncResult.synced || 0

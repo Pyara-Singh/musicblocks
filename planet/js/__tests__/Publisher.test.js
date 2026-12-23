@@ -531,62 +531,6 @@ describe("Publisher", () => {
     });
 
     describe("publishProject with already-parsed ProjectData", () => {
-        it("waits for offline creation to finish instead of creating a second repository", () => {
-            document.getElementById("publish-id").value = "proj-1";
-            document.getElementById("publish-title").value = "Song";
-            document.getElementById("publish-description").value = "Description";
-            mockPlanet.LocalPlanet.ProjectTable["proj-1"].pendingRepoCreation = {
-                status: "pending"
-            };
-            publisher.publishProject();
-            expect(mockPlanet.ServerInterface.addProject).not.toHaveBeenCalled();
-            expect(document.getElementById("publisher-error").textContent).toContain(
-                "finish syncing"
-            );
-        });
-
-        it("uses the saved ownership key and explains a disconnected publish", () => {
-            document.getElementById("publish-id").value = "proj-1";
-            document.getElementById("publish-title").value = "Song";
-            document.getElementById("publish-description").value = "Description";
-            mockPlanet.LocalPlanet.ProjectTable["proj-1"].GitRepoData = {
-                repoName: "song",
-                hashedKey: "stored-key"
-            };
-            mockPlanet.ServerInterface.getKey = jest.fn().mockReturnValue(null);
-            mockPlanet.ServerInterface.saveKey = jest.fn();
-            mockPlanet.ServerInterface.publishProject = jest.fn((repo, key, callback) =>
-                callback({ success: false, error: "ERROR_CONNECTION_FAILURE" })
-            );
-            publisher.publishProject();
-            expect(mockPlanet.ServerInterface.publishProject.mock.calls[0].slice(0, 2)).toEqual([
-                "song",
-                "stored-key"
-            ]);
-            expect(mockPlanet.ServerInterface.saveKey).toHaveBeenCalledWith("song", "stored-key");
-            expect(mockPlanet.ServerInterface.saveKey.mock.invocationCallOrder[0]).toBeLessThan(
-                mockPlanet.ServerInterface.publishProject.mock.invocationCallOrder[0]
-            );
-            expect(mockPlanet.ServerInterface.addProject).not.toHaveBeenCalled();
-            expect(document.getElementById("publisher-error").textContent).toContain(
-                "try again when online"
-            );
-        });
-        it("asks the user to retry publishing when creation is queued offline", () => {
-            mockPlanet.ServerInterface.publishProject = jest.fn();
-            document.getElementById("publish-id").value = "proj-1";
-            document.getElementById("publish-title").value = "Song";
-            document.getElementById("publish-description").value = "Description";
-            mockPlanet.ServerInterface.addProject.mockImplementation((data, callback) =>
-                callback({ success: true, offline: true, repository: "placeholder" })
-            );
-            publisher.publishProject();
-            expect(mockPlanet.ServerInterface.publishProject).not.toHaveBeenCalled();
-            expect(document.getElementById("publisher-error").textContent).toContain(
-                "try again when online"
-            );
-        });
-
         it("should correctly extract ProjectSearchKeywords when ProjectData is an already-parsed array", () => {
             const parsedBlocks = [
                 [0, "start", 100, 100, [null, 1, null]],

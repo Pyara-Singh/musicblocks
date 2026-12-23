@@ -747,7 +747,23 @@ class GitDropdownUI {
         const projectData = this._getProjectData();
         const projectId = this._getProjectGitData()?.projectId;
         const thumbnail = this._getThumbnail();
+        const manager = this.activity?.planet?.planet?.OfflineCommitManager;
+        const commit = (repo, key) =>
+            this._commitSnapshot(repo, key, commitMessage, projectId, projectData, thumbnail);
+        if (!manager || !projectId) return commit(repoName, hashedKey);
 
+        try {
+            return await manager.commitAfterPending(projectId, repoName, hashedKey, commit, () =>
+                this._saveOfflineDraft(repoName, hashedKey, projectData, commitMessage, projectId)
+            );
+        } catch (error) {
+            console.error("[GitDropdownUI] Could not finish pending saves:", error);
+            this._showToast(_("Could not save this moment — please try again."), "error");
+            return false;
+        }
+    }
+
+    async _commitSnapshot(repoName, hashedKey, commitMessage, projectId, projectData, thumbnail) {
         // ── Step 1: instant offline check ────────────────────────────────────
         // navigator.onLine is updated synchronously by the browser when the
         // OS network interface changes — no fetch needed, no waiting.

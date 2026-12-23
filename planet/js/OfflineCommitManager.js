@@ -43,6 +43,7 @@ class OfflineCommitManager {
      */
     constructor(projectStorage, serverInterface, onReconnect, onSyncComplete) {
         this.storage = projectStorage;
+        this._projectOperations = new Map();
         this.server = serverInterface;
         this._onReconnect = typeof onReconnect === "function" ? onReconnect : null;
         this._onSyncComplete = typeof onSyncComplete === "function" ? onSyncComplete : null;
@@ -222,6 +223,8 @@ class OfflineCommitManager {
      * @returns {Promise<{ success: boolean, synced: number }>}
      */
     async _createPendingRepo(projectId, pendingCreation) {
+        if (this.storage.data?.Projects?.[projectId]?.pendingRepoCreation !== pendingCreation)
+            return { success: false, synced: 0 };
         if (pendingCreation.creationUnconfirmed && !pendingCreation.confirmedRepository) {
             return { success: false, synced: 0, error: "CREATE_UNCONFIRMED" };
         }
@@ -289,8 +292,7 @@ class OfflineCommitManager {
         };
         await this.storage.save();
 
-        const syncResult = await this.syncPending(projectId, actualRepoName, realKey);
-        if (!syncResult.success || !stillPending()) return syncResult;
+        if (!stillPending()) return { success: false, synced: 0 };
 
         if (actualRepoName !== pendingCreation.repoName) {
             // Unexpected name change — update GitRepoData and notify parent window
@@ -334,7 +336,8 @@ class OfflineCommitManager {
             `[OfflineCommitManager] Pending repo created: ${actualRepoName}. Syncing all drafts…`
         );
 
-        // Push ALL drafts (draft 1, 2, 3, …) to the real repo as proper commits
+        // The caller holds the project queue while handing off to ordinary replay.
+        const syncResult = await this._syncPending(projectId, actualRepoName, realKey);
         return {
             success: syncResult.success,
             synced: syncResult.synced || 0
@@ -375,7 +378,9 @@ class OfflineCommitManager {
                 if (this._hasPendingRepo(id)) {
                     const pending = projects[id].pendingRepoCreation;
                     try {
-                        const result = await this._createPendingRepo(id, pending);
+                        const result = await this._queueProjectOperation(id, () =>
+                            this._createPendingRepo(id, pending)
+                        );
                         syncedCount += result?.synced || 0;
                         if (this.storage.data?.Projects?.[id] && !this._hasPendingRepo(id))
                             publishedCount++;
@@ -501,7 +506,48 @@ class OfflineCommitManager {
      * @param {string}   hashedKey   ownership key
      * @returns {Promise<{ success: boolean, synced: number, error?: string }>}
      */
+    async _queueProjectOperation(projectId, operation) {
+        const previous = this._projectOperations.get(projectId) || Promise.resolve();
+        const current = previous.catch(() => {}).then(operation);
+        this._projectOperations.set(projectId, current);
+        try {
+            return await current;
+        } finally {
+            if (this._projectOperations.get(projectId) === current)
+                this._projectOperations.delete(projectId);
+        }
+    }
+
+    async commitAfterPending(projectId, repoName, key, commit, saveOffline) {
+        return this._queueProjectOperation(projectId, async () => {
+            const project = this.storage.data?.Projects?.[projectId];
+            if (!project) return saveOffline();
+            const binding = project.GitRepoData;
+            if (key && binding?.repoName && binding.repoName !== repoName) return false;
+            const repo = binding?.repoName || repoName;
+            const hashedKey = binding?.hashedKey || key;
+            if (!this.isOnline || !hashedKey || this._hasPendingRepo(projectId))
+                return saveOffline();
+
+            const isCurrent = () =>
+                this.storage.data?.Projects?.[projectId] === project &&
+                project.GitRepoData === binding;
+            while (isCurrent() && project.commitDrafts?.some(draft => draft.status === "pending")) {
+                const result = await this._syncPending(projectId, repo, hashedKey);
+                if (!result.success || !this.isOnline) return saveOffline();
+            }
+            if (!isCurrent()) return false;
+            return commit(repo, hashedKey);
+        });
+    }
+
     async syncPending(projectId, repoName, hashedKey) {
+        return this._queueProjectOperation(projectId, () =>
+            this._syncPending(projectId, repoName, hashedKey)
+        );
+    }
+
+    async _syncPending(projectId, repoName, hashedKey) {
         if (this._syncingProjects[projectId]) {
             console.debug(
                 `[OfflineCommitManager] Sync already in progress for project ${projectId}, skipping.`
@@ -510,7 +556,8 @@ class OfflineCommitManager {
         }
 
         // Fall back to GitRepoData if explicit values not provided
-        const gitData = this.storage.data?.Projects?.[projectId]?.GitRepoData;
+        const project = this.storage.data?.Projects?.[projectId];
+        const gitData = project?.GitRepoData;
         const repo = repoName || gitData?.repoName;
         const key = hashedKey || gitData?.hashedKey;
 
@@ -529,11 +576,18 @@ class OfflineCommitManager {
         let syncedCount = 0;
 
         try {
-            const drafts = (this.storage.data?.Projects?.[projectId]?.commitDrafts || [])
+            const drafts = (project?.commitDrafts || [])
                 .filter(d => d.status === "pending")
                 .sort((a, b) => a.timestamp - b.timestamp); // oldest first
 
             for (const draft of drafts) {
+                if (
+                    this.storage.data?.Projects?.[projectId] !== project ||
+                    project.GitRepoData !== gitData ||
+                    !project.commitDrafts?.includes(draft)
+                ) {
+                    return { success: false, synced: syncedCount, error: "project_changed" };
+                }
                 const result = await new Promise(resolve => {
                     this.server.editProject(repo, key, draft.data, draft.message, resolve);
                 });

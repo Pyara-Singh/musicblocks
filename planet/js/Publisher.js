@@ -384,15 +384,15 @@ class Publisher {
             //   2. PublishedData.repoName — set after a prior successful publish
             //      (repo exists, visible=1, user is re-publishing after an edit)
             // If neither exists, create a fresh repo then publish.
-            const projectEntry = this.ProjectTable[id];
-            const currentProject = Planet.ProjectStorage.data?.Projects?.[id] || projectEntry;
-            if (currentProject.pendingRepoCreation?.status === "pending") {
+            const projectEntry =
+                Planet.ProjectStorage.data?.Projects?.[id] || this.ProjectTable[id];
+            if (projectEntry.pendingRepoCreation?.status === "pending") {
                 this.afterPublishProject(
                     {
                         success: false,
-                        error: currentProject.pendingRepoCreation.creationUnconfirmed
-                            ? "CREATE_UNCONFIRMED"
-                            : "REPOSITORY_CREATION_PENDING"
+                        error: _(
+                            "Wait for this project's repository setup to finish before publishing."
+                        )
                     },
                     id,
                     title.value,
@@ -400,7 +400,7 @@ class Publisher {
                 );
                 return;
             }
-            const gitRepoData = currentProject.GitRepoData;
+            const gitRepoData = projectEntry.GitRepoData;
             const existingPublished = projectEntry.PublishedData;
 
             const existingRepoName =
@@ -410,12 +410,10 @@ class Publisher {
                       ? existingPublished.repoName
                       : null;
             const existingKey = existingRepoName
-                ? Planet.ServerInterface.getKey(existingRepoName) ||
-                  (gitRepoData?.repoName === existingRepoName ? gitRepoData.hashedKey : null)
+                ? Planet.ServerInterface.getKey(existingRepoName)
                 : null;
 
             if (existingRepoName && existingKey) {
-                Planet.ServerInterface.saveKey(existingRepoName, existingKey);
                 // ── REPO EXISTS: just flip visible=1 ─────────────────────
                 // The project is already on GitHub — no new repo needed.
                 // Also pass the current title, description, and tags so SQLite
@@ -448,68 +446,44 @@ class Publisher {
                 // ── NO REPO YET: create one, then publish ─────────────────
                 const send = JSON.stringify(submitobj);
 
-                Planet.ServerInterface.addProject(
-                    send,
-                    createData => {
-                        if (
-                            !createData.success ||
-                            createData.offline ||
-                            !createData.repository ||
-                            !createData.key
-                        ) {
-                            if (
-                                createData.offline ||
-                                (createData.success && (!createData.repository || !createData.key))
-                            ) {
-                                createData = {
-                                    success: false,
-                                    error: "OFFLINE_RETRY_REQUIRED"
-                                };
-                            }
-                            this.afterPublishProject(createData, id, title.value, published);
-                            return;
-                        }
+                Planet.ServerInterface.addProject(send, createData => {
+                    if (!createData.success) {
+                        this.afterPublishProject(createData, id, title.value, published);
+                        return;
+                    }
 
-                        const repoName = createData.repository;
-                        const key = createData.key;
+                    const repoName = createData.repository;
+                    const key = createData.key;
 
-                        // Store the repo slug so LocalCard can link to it later.
-                        published.repoName = repoName;
+                    // Store the repo slug so LocalCard can link to it later.
+                    published.repoName = repoName;
 
-                        const descriptionVal =
-                            document.getElementById("publish-description").value || "";
-                        const tagsVal = this.getTags();
-                        Planet.ProjectStorage.addGitRepoData(
-                            id,
-                            repoName,
-                            descriptionVal,
-                            tagsVal,
-                            key
-                        )
-                            .then(() => Planet._postGitState(id))
-                            .catch(e => console.error(e));
+                    const descriptionVal =
+                        document.getElementById("publish-description").value || "";
+                    const tagsVal = this.getTags();
+                    Planet.ProjectStorage.addGitRepoData(id, repoName, descriptionVal, tagsVal, key)
+                        .then(() => Planet._postGitState(id))
+                        .catch(e => console.error(e));
 
-                        // Capture the thumbnail at publish time (canonical image).
-                        const thumbnailVal = this.ProjectTable[id].ProjectImage || null;
+                    // Capture the thumbnail at publish time (canonical image).
+                    const thumbnailVal = this.ProjectTable[id].ProjectImage || null;
 
-                        Planet.ServerInterface.publishProject(
-                            repoName,
-                            key,
-                            publishData => {
-                                const combined = {
-                                    success: publishData.success,
-                                    error: publishData.error || null
-                                };
-                                this.afterPublishProject(combined, id, title.value, published);
-                            },
-                            undefined, // projectName already set during /create
-                            undefined, // description already set during /create
-                            undefined, // tags already set during /create
-                            thumbnailVal // canonical thumbnail = canvas state right now
-                        );
-                    },
-                    false
-                );
+                    Planet.ServerInterface.publishProject(
+                        repoName,
+                        key,
+                        publishData => {
+                            const combined = {
+                                success: publishData.success,
+                                error: publishData.error || null
+                            };
+                            this.afterPublishProject(combined, id, title.value, published);
+                        },
+                        undefined, // projectName already set during /create
+                        undefined, // description already set during /create
+                        undefined, // tags already set during /create
+                        thumbnailVal // canonical thumbnail = canvas state right now
+                    );
+                });
             }
         }
     }
@@ -603,26 +577,7 @@ class Publisher {
             if (this.IsShareLink)
                 document.getElementById("sharebox-" + id).style.display = "initial";
         } else {
-            if (
-                data.error === "OFFLINE_RETRY_REQUIRED" ||
-                data.error === "ERROR_CONNECTION_FAILURE"
-            ) {
-                this.throwError(
-                    _("Publishing requires a connection. Please try again when online.")
-                );
-            } else if (data.error === "CREATE_UNCONFIRMED") {
-                this.throwError(
-                    _("Repository creation could not be confirmed. Your project is saved locally.")
-                );
-            } else if (data.error === "REPOSITORY_CREATION_PENDING") {
-                this.throwError(
-                    _(
-                        "Wait for this project's repository to finish syncing, then try publishing again."
-                    )
-                );
-            } else {
-                this.throwError(_("Server Error") + " (" + data.error + ") - " + _("Try Again"));
-            }
+            this.throwError(_("Server Error") + " (" + data.error + ") - " + _("Try Again"));
             this.hideProgressBar();
         }
 
@@ -663,7 +618,10 @@ class Publisher {
         const Planet = this.Planet;
 
         if (!Planet.ConnectedToServer) {
-            // Keep the form available so details can be entered while offline.
+            // Keep the form intact so the student can still queue a publish offline.
+            // The OfflineCommitManager will replay the POST /create + /publish when
+            // connectivity returns. Show a dismissible amber banner instead of
+            // removing the form entirely.
             const banner = document.createElement("div");
             banner.id = "publisher-offline-banner";
             banner.style.cssText =
@@ -675,7 +633,7 @@ class Publisher {
                 `</svg>`;
             const message = document.createElement("span");
             message.textContent = _(
-                "You're currently offline. You can fill in the details, then publish when your connection returns."
+                "You're currently offline. You can still fill in the details — your project will be queued and published automatically when you reconnect."
             );
             banner.appendChild(message);
             const content = document.getElementById("publisher-content");

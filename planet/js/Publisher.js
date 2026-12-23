@@ -385,6 +385,20 @@ class Publisher {
             //      (repo exists, visible=1, user is re-publishing after an edit)
             // If neither exists, create a fresh repo then publish.
             const projectEntry = this.ProjectTable[id];
+            if (projectEntry.recoveredPendingOperations) {
+                this.afterPublishProject(
+                    {
+                        success: false,
+                        error: _(
+                            "Reopen Music Blocks to review and approve recovered operations before publishing."
+                        )
+                    },
+                    id,
+                    title.value,
+                    published
+                );
+                return;
+            }
             const gitRepoData = projectEntry.GitRepoData;
             const existingPublished = projectEntry.PublishedData;
 

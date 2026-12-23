@@ -572,6 +572,8 @@ class ProjectStorage {
                                 project.commitDrafts = project.commitDrafts.filter(
                                     draft => draft && typeof draft === "object"
                                 );
+                            } else if (project.commitDrafts !== undefined) {
+                                project.commitDrafts = [];
                             }
                             if (
                                 project.pendingRepoCreation?.status === "pending" &&

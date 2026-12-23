@@ -261,7 +261,7 @@ describe("ProjectStorage", () => {
                     d: {
                         ProjectName: "D",
                         pendingRepoCreation: { status: "pending", repoName: "new" },
-                        GitRepoData: { repoName: "new", hashedKey: "" }
+                        GitRepoData: { repoName: "different", hashedKey: "other-key" }
                     }
                 }
             };
@@ -275,6 +275,7 @@ describe("ProjectStorage", () => {
             expect(storage.data.Projects.b.recoveredPendingOperations).toBeUndefined();
             expect(storage.data.Projects.c.recoveredPendingOperations).toBeUndefined();
             expect(storage.data.Projects.d.recoveredPendingOperations).toBe(true);
+            expect(storage.data.Projects.d.pendingRepoCreation.repoName).toBe("new");
             expect(await storage.get(storage.LocalStorageKey)).toEqual(storage.data);
         });
 

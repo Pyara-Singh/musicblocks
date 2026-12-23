@@ -423,7 +423,7 @@ class Publisher {
                       ? existingPublished.repoName
                       : null;
             const existingKey = existingRepoName
-                ? Planet.ServerInterface.getKey(existingRepoName)
+                ? gitRepoData?.hashedKey || Planet.ServerInterface.getKey(existingRepoName)
                 : null;
 
             if (existingRepoName && existingKey) {

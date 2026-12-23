@@ -1230,7 +1230,17 @@ class ServerInterface {
             return;
         }
 
-        const result = await this.offlineManager.saveDraft(projectId, projectData, commitMessage);
+        let result;
+        try {
+            result = await this.offlineManager.saveDraft(projectId, projectData, commitMessage);
+        } catch (error) {
+            callback({
+                success: false,
+                offline: true,
+                error: error.code === "PLANET_STORAGE_CONFLICT" ? error.code : "OFFLINE_SAVE_FAILED"
+            });
+            return;
+        }
 
         if (result.saved) {
             callback({

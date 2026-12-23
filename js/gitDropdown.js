@@ -896,6 +896,13 @@ class GitDropdownUI {
                     );
                 }
                 return true;
+            } else if (result.error === "PLANET_STORAGE_CONFLICT") {
+                this._showToast(
+                    _(
+                        "Draft not saved. Download a copy of your project before reloading Music Blocks."
+                    ),
+                    "error"
+                );
             } else if (result.error === "OFFLINE_DRAFT_CAP_REACHED") {
                 this._showToast(
                     result.reason === "RECOVERED_OPERATIONS_PAUSED"

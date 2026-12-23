@@ -348,13 +348,31 @@ class OfflineCommitManager {
         if (this._syncingAll) return;
         this._syncingAll = true;
         try {
+            if (navigator.locks) {
+                return await navigator.locks.request("musicblocks-planet-replay", () =>
+                    this._replayProjects()
+                );
+            }
+            return await this._replayProjects();
+        } finally {
+            this._syncingAll = false;
+        }
+    }
+
+    async _replayProjects() {
+        if (this.storage.isCurrentLibrary && !(await this.storage.isCurrentLibrary())) return;
+        try {
             const projects = this.storage.data?.Projects || {};
             let syncedCount = 0;
             let publishedCount = 0;
 
             // Pass 1 — create any pending repos first (each triggers its own syncPending)
             for (const id of Object.keys(projects)) {
-                if (!this.isOnline) break;
+                if (
+                    !this.isOnline ||
+                    (this.storage.isCurrentLibrary && !(await this.storage.isCurrentLibrary()))
+                )
+                    break;
                 if (this._hasPendingRepo(id)) {
                     const pending = projects[id].pendingRepoCreation;
                     try {
@@ -517,6 +535,9 @@ class OfflineCommitManager {
                 .sort((a, b) => a.timestamp - b.timestamp); // oldest first
 
             for (const draft of drafts) {
+                if (this.storage.isCurrentLibrary && !(await this.storage.isCurrentLibrary())) {
+                    return { success: false, synced: syncedCount, error: "project_changed" };
+                }
                 const result = await new Promise(resolve => {
                     this.server.editProject(repo, key, draft.data, draft.message, resolve);
                 });

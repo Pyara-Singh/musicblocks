@@ -316,8 +316,15 @@ class ProjectStorage {
             return false;
         }
 
-        this.data.Projects[id].commitDrafts.push(draft);
-        await this.save();
+        const drafts = this.data.Projects[id].commitDrafts;
+        drafts.push(draft);
+        try {
+            await this.save();
+        } catch (error) {
+            const index = drafts.indexOf(draft);
+            if (index !== -1) drafts.splice(index, 1);
+            throw error;
+        }
         return true;
     }
 
@@ -355,12 +362,32 @@ class ProjectStorage {
      * @returns {Promise<void>}
      */
     async updateDraftStatus(id, draftId, status, sha) {
-        if (!this.data.Projects[id]) return;
-        const draft = (this.data.Projects[id].commitDrafts || []).find(d => d.id === draftId);
+        const project = this.data.Projects[id];
+        if (!project) return;
+        const draft = (project.commitDrafts || []).find(d => d.id === draftId);
         if (!draft) return;
         draft.status = status;
         if (sha) draft.sha = sha;
-        await this.save();
+        try {
+            await this.save();
+        } catch (error) {
+            if (error.code !== "PLANET_STORAGE_CONFLICT" || status !== "synced") throw error;
+            // Keep the other tab's changes and record only the acknowledged draft.
+            await this._withStorageLock(async () => {
+                const library = await this.get(this.LocalStorageKey);
+                const latest = library?.Projects?.[id];
+                if (
+                    latest?.GitRepoData?.repoName !== project.GitRepoData?.repoName ||
+                    latest?.GitRepoData?.hashedKey !== project.GitRepoData?.hashedKey
+                )
+                    return;
+                const savedDraft = latest?.commitDrafts?.find(item => item?.id === draftId);
+                if (savedDraft?.status !== "pending") return;
+                savedDraft.status = status;
+                if (sha) savedDraft.sha = sha;
+                await this.set(this.LocalStorageKey, library, false);
+            });
+        }
     }
 
     /**
@@ -481,10 +508,18 @@ class ProjectStorage {
 
     // Ancillary Functions
 
-    async set(key, obj) {
+    async set(key, obj, updateBaseline = key === this.LocalStorageKey) {
         const jsonobj = JSON.stringify(obj);
         await this.LocalStorage.setItem(key, jsonobj);
-        const savedjsonobj = await this.LocalStorage.getItem(key);
+        if (updateBaseline) this._loadedPrimary = jsonobj;
+        let savedjsonobj;
+        try {
+            savedjsonobj = await this.LocalStorage.getItem(key);
+        } catch (error) {
+            if (key !== this.LocalStorageKey) throw error;
+            console.warn("[ProjectStorage] Primary write verification unavailable:", error);
+            return;
+        }
 
         //  prevent unnecessary crashing
 
@@ -526,8 +561,11 @@ class ProjectStorage {
                     this._loadedPrimary !== undefined &&
                     JSON.stringify(existing) !== this._loadedPrimary
                 ) {
-                    throw new Error(
-                        "Planet storage changed in another tab. Reopen Planet to reload it."
+                    throw Object.assign(
+                        new Error(
+                            "Planet storage changed in another tab. Reopen Planet to reload it."
+                        ),
+                        { code: "PLANET_STORAGE_CONFLICT" }
                     );
                 }
                 if (isValidProjectStorage(backupCandidate)) {
@@ -538,9 +576,7 @@ class ProjectStorage {
                     }
                 }
 
-                const saved = JSON.stringify(this.data);
-                await this.set(this.LocalStorageKey, JSON.parse(saved));
-                this._loadedPrimary = saved;
+                await this.set(this.LocalStorageKey, this.data);
                 this.TimeLastSaved = Date.now();
             } finally {
                 this._saveInProgress = false;
@@ -563,6 +599,13 @@ class ProjectStorage {
             : operation();
     }
 
+    async isCurrentLibrary() {
+        return (
+            this._loadedPrimary === undefined ||
+            JSON.stringify(await this.get(this.LocalStorageKey)) === this._loadedPrimary
+        );
+    }
+
     async restore() {
         return this._withStorageLock(() => this._restoreLibrary());
     }
@@ -578,6 +621,17 @@ class ProjectStorage {
         } catch (e) {
             console.error("[ProjectStorage] Primary data corrupted, attempting backup restore:", e);
             this.data = null;
+        }
+        if (this.data) {
+            for (const project of Object.values(this.data.Projects)) {
+                if (
+                    project?.pendingRepoCreation?.status === "pending" &&
+                    project.GitRepoData?.hashedKey &&
+                    project.GitRepoData.repoName === project.pendingRepoCreation.repoName
+                ) {
+                    project.pendingRepoCreation = null;
+                }
+            }
         }
 
         // If primary data is missing or corrupted, attempt recovery from backup.
@@ -622,7 +676,6 @@ class ProjectStorage {
                         // Re-persist recovered data as primary.
                         try {
                             await this.set(this.LocalStorageKey, this.data);
-                            this._loadedPrimary = JSON.stringify(this.data);
                         } catch (writeError) {
                             console.error(
                                 "[ProjectStorage] Could not persist recovered data:",

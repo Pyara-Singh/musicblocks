@@ -155,6 +155,38 @@ describe("ProjectStorage", () => {
             });
         });
 
+        it("keeps the committed baseline when the verification read rejects", async () => {
+            await storage.restore();
+            storage.data = { Projects: { song: { ProjectName: "First" } } };
+            mockLocalforage.getItem
+                .mockResolvedValueOnce(null)
+                .mockRejectedValueOnce(new Error("read unavailable"));
+            await storage.save();
+            storage.data.Projects.song.ProjectName = "Second";
+            await storage.save();
+            expect((await storage.get(storage.LocalStorageKey)).Projects.song.ProjectName).toBe(
+                "Second"
+            );
+        });
+
+        it("records a confirmed draft in the newer library without losing another tab's edit", async () => {
+            await storage.set(storage.LocalStorageKey, {
+                Projects: { song: { commitDrafts: [{ id: "draft", status: "pending" }] } }
+            });
+            await storage.restore();
+            const otherTab = new ProjectStorage(mockPlanet);
+            otherTab.LocalStorage = mockLocalforage;
+            await otherTab.restore();
+            otherTab.data.Projects.other = { ProjectName: "Other tab" };
+            await otherTab.save();
+
+            await storage.updateDraftStatus("song", "draft", "synced", "sha");
+            expect((await storage.get(storage.LocalStorageKey)).Projects).toEqual({
+                song: { commitDrafts: [{ id: "draft", status: "synced", sha: "sha" }] },
+                other: { ProjectName: "Other tab" }
+            });
+        });
+
         it("should save data under the primary key", async () => {
             storage.data = { Projects: {}, LikedProjects: {} };
             await storage.save();

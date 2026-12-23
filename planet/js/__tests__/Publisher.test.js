@@ -554,6 +554,7 @@ describe("Publisher", () => {
                 hashedKey: "stored-key"
             };
             mockPlanet.ServerInterface.getKey = jest.fn().mockReturnValue(null);
+            mockPlanet.ServerInterface.saveKey = jest.fn();
             mockPlanet.ServerInterface.publishProject = jest.fn((repo, key, callback) =>
                 callback({ success: false, error: "ERROR_CONNECTION_FAILURE" })
             );
@@ -562,6 +563,10 @@ describe("Publisher", () => {
                 "song",
                 "stored-key"
             ]);
+            expect(mockPlanet.ServerInterface.saveKey).toHaveBeenCalledWith("song", "stored-key");
+            expect(mockPlanet.ServerInterface.saveKey.mock.invocationCallOrder[0]).toBeLessThan(
+                mockPlanet.ServerInterface.publishProject.mock.invocationCallOrder[0]
+            );
             expect(mockPlanet.ServerInterface.addProject).not.toHaveBeenCalled();
             expect(document.getElementById("publisher-error").textContent).toContain(
                 "try again when online"

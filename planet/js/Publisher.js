@@ -415,6 +415,7 @@ class Publisher {
                 : null;
 
             if (existingRepoName && existingKey) {
+                Planet.ServerInterface.saveKey(existingRepoName, existingKey);
                 // ── REPO EXISTS: just flip visible=1 ─────────────────────
                 // The project is already on GitHub — no new repo needed.
                 // Also pass the current title, description, and tags so SQLite

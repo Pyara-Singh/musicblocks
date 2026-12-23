@@ -830,13 +830,9 @@ class ServerInterface {
                 thumbnail: projectObj.thumbnail || projectObj.ProjectImage || ""
             };
 
-            const response = await this._post(
-                "/create",
-                body,
-                "POST",
-                replay,
-                replay ? { error: "CREATE_UNCONFIRMED" } : null
-            );
+            const response = replay
+                ? await this._post("/create", body, "POST", true, { error: "CREATE_UNCONFIRMED" })
+                : await this._post("/create", body);
 
             if (!response || !response.key || !response.repository) {
                 callback({ success: false, error: response?.error || "CREATE_FAILED" });

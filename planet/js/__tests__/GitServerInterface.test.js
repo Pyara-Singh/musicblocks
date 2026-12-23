@@ -140,12 +140,13 @@ describe("ServerInterface - Git Endpoints & Integration", () => {
                 await result;
                 expect(callback).toHaveBeenCalledWith(
                     [401, 403].includes(status)
-                        ? { success: false, error: `HTTP_${status}` }
+                        ? { success: false, error: `HTTP_${status}`, status }
                         : {
                               success: false,
                               error:
                                   phase === "fetch" ? "ERROR_CONNECTION_FAILURE" : `HTTP_${status}`,
-                              uncertain: true
+                              uncertain: true,
+                              ...(phase === "fetch" ? {} : { status })
                           }
                 );
                 expect(mockCacheManager.cacheProject).not.toHaveBeenCalled();
@@ -232,7 +233,8 @@ describe("ServerInterface - Git Endpoints & Integration", () => {
                         success: false,
                         error:
                             typeof data?.error === "string" ? data.error : "EDIT_RESULT_UNCERTAIN",
-                        uncertain: true
+                        uncertain: true,
+                        status: 200
                     });
                     expect(mockCacheManager.cacheProject).not.toHaveBeenCalled();
                 } finally {
@@ -253,7 +255,8 @@ describe("ServerInterface - Git Endpoints & Integration", () => {
                 await server.editProject("repo", "key", [], "save", callback, true);
                 expect(callback).toHaveBeenCalledWith({
                     success: false,
-                    error: "Invalid key, permission denied"
+                    error: "Invalid key, permission denied",
+                    status: 403
                 });
             } finally {
                 global.fetch = originalFetch;
@@ -550,6 +553,19 @@ describe("ServerInterface - Git Endpoints & Integration", () => {
             expect(cb).toHaveBeenCalledWith({ success: true });
         });
 
+        test.each([401, 403])(
+            "does not queue a rejected iframe save with status %s",
+            async status => {
+                jest.spyOn(server, "editProject").mockImplementation((repo, key, data, msg, cb) =>
+                    cb({ success: false, status, error: "denied" })
+                );
+                const callback = jest.fn();
+                await server.commitProject("p1", "test-org/my-song", "key", [], "save", callback);
+                expect(callback).toHaveBeenCalledWith({ success: false, status, error: "denied" });
+                expect(mockOfflineManager.saveDraft).not.toHaveBeenCalled();
+            }
+        );
+
         test("does not recreate an accepted older save when its cache refresh rejects", async () => {
             let rejectFirstRefresh;
             const refreshStarted = new Promise(resolve => {
@@ -567,6 +583,7 @@ describe("ServerInterface - Git Endpoints & Integration", () => {
             const secondCallback = jest.fn();
             const first = server.commitProject("p1", "repo", "key", "A", "first", firstCallback);
             await refreshStarted;
+            expect(firstCallback).toHaveBeenCalledWith({ success: true });
             await server.commitProject("p1", "repo", "key", "B", "second", secondCallback);
             rejectFirstRefresh(new Error("cache quota exceeded"));
             await first;

@@ -1098,6 +1098,8 @@ class GitDropdownUI {
                         server?.offlineManager?.hasUnconfirmedWrite?.(projectId)
                 );
                 return true;
+            } else if (result.status === 401 || result.status === 403) {
+                this._showToast(_("You don't have permission to save this project."), "error");
             } else if (result.error === "SAVE_REPOSITORY_CHANGED") {
                 this._showToast(
                     _("The project's repository changed. Reopen the project before saving."),

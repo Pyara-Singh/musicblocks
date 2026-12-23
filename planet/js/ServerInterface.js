@@ -1001,6 +1001,7 @@ class ServerInterface {
                 callback({
                     success: false,
                     error: response?.error || response?.message || "EDIT_FAILED",
+                    ...(response?.status ? { status: response.status } : {}),
                     ...(response?.uncertain ? { uncertain: true } : {})
                 });
                 return;
@@ -1325,6 +1326,7 @@ class ServerInterface {
                         // while this request still owns its place in the queue.
                         return fallback();
                     }
+                    if (result?.status === 401 || result?.status === 403) return result;
                     return result?.success ? result : fallback(result?.uncertain === true);
                 };
                 const result = await this.offlineManager.commitAfterPending(
@@ -1336,16 +1338,24 @@ class ServerInterface {
                     fallback
                 );
 
-                if (result?.offline) {
+                if (result?.offline || result?.status === 401 || result?.status === 403) {
                     callback(result);
                     return;
                 }
 
                 if (result && result.success) {
+                    callback(result);
                     // Keep local cache fresh after a successful commit
                     if (this.offlineManager && !result.offline) {
                         try {
-                            await this.offlineManager.refreshCache(projectId, repoName);
+                            this.offlineManager
+                                .refreshCache(projectId, repoName)
+                                .catch(error =>
+                                    console.warn(
+                                        "[ServerInterface] Saved project cache refresh failed:",
+                                        error
+                                    )
+                                );
                         } catch (error) {
                             console.warn(
                                 "[ServerInterface] Saved project cache refresh failed:",
@@ -1353,7 +1363,6 @@ class ServerInterface {
                             );
                         }
                     }
-                    callback(result);
                     return;
                 }
 

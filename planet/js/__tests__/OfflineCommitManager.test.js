@@ -668,6 +668,7 @@ describe("OfflineCommitManager", () => {
     );
 
     test("old history cannot remove a later synced draft after a partial replay", async () => {
+        storage.data.Projects.p1.GitRepoData.repoName = "repo";
         await new Promise(resolve => setTimeout(resolve, 0));
         await manager.saveDraft("p1", "B", "same");
         await manager.saveDraft("p1", "C", "later");
@@ -693,6 +694,7 @@ describe("OfflineCommitManager", () => {
     });
 
     test("a delayed history request neither blocks the next write nor replaces newer history", async () => {
+        storage.data.Projects.p1.GitRepoData.repoName = "repo";
         await new Promise(resolve => setTimeout(resolve, 0));
         await manager.saveDraft("p1", "A", "first");
         server.editProject.mockImplementation((repo, key, data, msg, cb) => cb({ success: true }));
@@ -818,12 +820,32 @@ describe("OfflineCommitManager", () => {
         test("keeps an offline snapshot local if its repository has changed", async () => {
             await manager.saveDraft("p1", "song", "save", 5, false, "original");
             await expect(manager.syncPending("p1", "replacement", "key")).resolves.toEqual({
-                success: false,
-                synced: 0,
-                error: "DRAFT_REPOSITORY_CHANGED"
+                success: true,
+                synced: 0
             });
             expect(server.editProject).not.toHaveBeenCalled();
             expect(storage.data.Projects.p1.commitDrafts[0].status).toBe("pending");
+            await expect(
+                manager.commitAfterPending("p1", "replacement", "key", async () => ({
+                    success: true
+                }))
+            ).resolves.toEqual({ success: true });
+        });
+
+        test("discards history when a project is rebound during the fetch", async () => {
+            let reply;
+            server.getCommitHistory.mockImplementation((repo, callback) => {
+                reply = callback;
+            });
+            const result = manager.refreshCache(
+                "p1",
+                storage.data.Projects.p1.GitRepoData.repoName
+            );
+            storage.data.Projects.p1.GitRepoData.repoName = "replacement";
+            reply({ success: true, data: [{ sha: "old", message: "old" }] });
+            await result;
+            expect(storage.setCachedCommits).not.toHaveBeenCalled();
+            expect(storage.removeSyncedDrafts).not.toHaveBeenCalled();
         });
         test.each(["unreadable success", "gateway error", "ownership rejection"])(
             "never advances a newer write on an unconfirmed replay: %s",

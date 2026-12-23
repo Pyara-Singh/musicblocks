@@ -883,11 +883,7 @@ class OfflineCommitManager {
             if (!drafts.length) return { success: true, synced: 0 };
             for (const draft of drafts) {
                 if (draft.repoName && draft.repoName !== repo) {
-                    return {
-                        success: false,
-                        synced: syncedCount,
-                        error: "DRAFT_REPOSITORY_CHANGED"
-                    };
+                    continue;
                 }
                 const replayKey = this._replayKey(projectId, draft);
                 const attempt = localStorage.getItem(replayKey);
@@ -1072,7 +1068,13 @@ class OfflineCommitManager {
      * @returns {Promise<void>}
      */
     async refreshCache(projectId, repoName) {
-        const repo = repoName || this.storage.data?.Projects?.[projectId]?.GitRepoData?.repoName;
+        const project = this.storage.data?.Projects?.[projectId];
+        const binding = project?.GitRepoData?.repoName;
+        const repo = repoName || binding;
+        if (binding && binding !== repo) return;
+        const currentBinding = () =>
+            this.storage.data?.Projects?.[projectId] === project &&
+            project?.GitRepoData?.repoName === binding;
 
         // Don't try to fetch from GitHub if the repo hasn't been created yet
         if (!repo || this._hasPendingRepo(projectId)) return;
@@ -1083,7 +1085,7 @@ class OfflineCommitManager {
         const result = await new Promise((resolve, reject) => {
             Promise.resolve(this.server.getCommitHistory(repo, resolve)).catch(reject);
         });
-        if (this._historyRequests.get(projectId) !== request) return;
+        if (this._historyRequests.get(projectId) !== request || !currentBinding()) return;
 
         if (!result || !result.success || !Array.isArray(result.data)) return;
 
@@ -1095,7 +1097,7 @@ class OfflineCommitManager {
         }));
 
         await this.storage.setCachedCommits(projectId, metaOnly);
-        if (this._historyRequests.get(projectId) !== request) return;
+        if (this._historyRequests.get(projectId) !== request || !currentBinding()) return;
 
         // Synced drafts represented by the history just cached would show twice in the
         // offline timeline (PUT /edit returns no sha to match them by), each keeping a full

@@ -385,7 +385,22 @@ class Publisher {
             //      (repo exists, visible=1, user is re-publishing after an edit)
             // If neither exists, create a fresh repo then publish.
             const projectEntry = this.ProjectTable[id];
-            const gitRepoData = projectEntry.GitRepoData;
+            const currentProject = Planet.ProjectStorage.data?.Projects?.[id] || projectEntry;
+            if (currentProject.pendingRepoCreation?.status === "pending") {
+                this.afterPublishProject(
+                    {
+                        success: false,
+                        error: currentProject.pendingRepoCreation.creationUnconfirmed
+                            ? "CREATE_UNCONFIRMED"
+                            : "REPOSITORY_CREATION_PENDING"
+                    },
+                    id,
+                    title.value,
+                    published
+                );
+                return;
+            }
+            const gitRepoData = currentProject.GitRepoData;
             const existingPublished = projectEntry.PublishedData;
 
             const existingRepoName =
@@ -395,7 +410,8 @@ class Publisher {
                       ? existingPublished.repoName
                       : null;
             const existingKey = existingRepoName
-                ? Planet.ServerInterface.getKey(existingRepoName)
+                ? Planet.ServerInterface.getKey(existingRepoName) ||
+                  (gitRepoData?.repoName === existingRepoName ? gitRepoData.hashedKey : null)
                 : null;
 
             if (existingRepoName && existingKey) {
@@ -442,14 +458,11 @@ class Publisher {
                         ) {
                             if (
                                 createData.offline ||
-                                createData.error === "OFFLINE_RETRY_REQUIRED" ||
                                 (createData.success && (!createData.repository || !createData.key))
                             ) {
                                 createData = {
                                     success: false,
-                                    error: _(
-                                        "Publishing requires a connection. Please try again when online."
-                                    )
+                                    error: "OFFLINE_RETRY_REQUIRED"
                                 };
                             }
                             this.afterPublishProject(createData, id, title.value, published);
@@ -589,7 +602,26 @@ class Publisher {
             if (this.IsShareLink)
                 document.getElementById("sharebox-" + id).style.display = "initial";
         } else {
-            this.throwError(_("Server Error") + " (" + data.error + ") - " + _("Try Again"));
+            if (
+                data.error === "OFFLINE_RETRY_REQUIRED" ||
+                data.error === "ERROR_CONNECTION_FAILURE"
+            ) {
+                this.throwError(
+                    _("Publishing requires a connection. Please try again when online.")
+                );
+            } else if (data.error === "CREATE_UNCONFIRMED") {
+                this.throwError(
+                    _("Repository creation could not be confirmed. Your project is saved locally.")
+                );
+            } else if (data.error === "REPOSITORY_CREATION_PENDING") {
+                this.throwError(
+                    _(
+                        "Wait for this project's repository to finish syncing, then try publishing again."
+                    )
+                );
+            } else {
+                this.throwError(_("Server Error") + " (" + data.error + ") - " + _("Try Again"));
+            }
             this.hideProgressBar();
         }
 

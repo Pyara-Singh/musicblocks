@@ -255,9 +255,10 @@ class ServerInterface {
      * @param {Object}         body
      * @param {"POST"|"PUT"}   method
      * @param {boolean}        [withTimeout=false] Apply the request deadline.
+     * @param {Object|null}    [unconfirmedResult=null] Result when the write could have reached the server.
      * @returns {Promise<any|null>}
      */
-    async _post(path, body, method = "POST", withTimeout = false) {
+    async _post(path, body, method = "POST", withTimeout = false, unconfirmedResult = null) {
         const controller = withTimeout ? new AbortController() : null;
         const timer = controller ? setTimeout(() => controller.abort(), this.RequestTimeout) : null;
         try {
@@ -271,6 +272,7 @@ class ServerInterface {
                 ...(controller ? { signal: controller.signal } : {})
             });
             if (!res.ok) {
+                if (unconfirmedResult && res.status >= 500) return unconfirmedResult;
                 const text = await res.text().catch(() => "");
                 console.warn(`[ServerInterface] ${method} ${path} → HTTP ${res.status}`, text);
                 try {
@@ -282,7 +284,7 @@ class ServerInterface {
             return await res.json();
         } catch (err) {
             console.error(`[ServerInterface] ${method} ${path} failed:`, err);
-            return null;
+            return unconfirmedResult;
         } finally {
             if (timer) clearTimeout(timer);
         }
@@ -767,7 +769,7 @@ class ServerInterface {
      * @param {string}   serialisedProjectJSON  JSON string from Publisher
      * @param {Function} callback               called with { success, key, repository }
      */
-    async addProject(serialisedProjectJSON, callback, allowOfflineQueue = true) {
+    async addProject(serialisedProjectJSON, callback, allowOfflineQueue = true, replay = false) {
         // ── Offline guard ────────────────────────────────────────────────
         // If we have no internet, queue the repo creation locally.
         // A placeholder repo ID is assigned so offline commits can still be saved.
@@ -828,7 +830,13 @@ class ServerInterface {
                 thumbnail: projectObj.thumbnail || projectObj.ProjectImage || ""
             };
 
-            const response = await this._post("/create", body);
+            const response = await this._post(
+                "/create",
+                body,
+                "POST",
+                replay,
+                replay ? { error: "CREATE_UNCONFIRMED" } : null
+            );
 
             if (!response || !response.key || !response.repository) {
                 callback({ success: false, error: response?.error || "CREATE_FAILED" });

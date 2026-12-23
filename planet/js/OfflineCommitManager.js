@@ -222,6 +222,9 @@ class OfflineCommitManager {
      * @returns {Promise<{ success: boolean, synced: number }>}
      */
     async _createPendingRepo(projectId, pendingCreation) {
+        if (pendingCreation.creationUnconfirmed) {
+            return { success: false, synced: 0, error: "CREATE_UNCONFIRMED" };
+        }
         // Sort drafts oldest-first; the first draft's data becomes the initial commit
         const drafts = (this.storage.data?.Projects?.[projectId]?.commitDrafts || [])
             .filter(d => d.status === "pending")
@@ -246,8 +249,18 @@ class OfflineCommitManager {
         });
 
         const result = await new Promise(resolve => {
-            this.server.addProject(payload, resolve, false);
+            Promise.resolve(this.server.addProject(payload, resolve, false, true)).catch(() =>
+                resolve({ success: false, error: "CREATE_UNCONFIRMED" })
+            );
         });
+
+        if (
+            result?.error === "CREATE_UNCONFIRMED" &&
+            this.storage.data?.Projects?.[projectId]?.pendingRepoCreation === pendingCreation
+        ) {
+            pendingCreation.creationUnconfirmed = true;
+            await this.storage.save();
+        }
 
         if (!result || !result.success || result.offline || !result.repository || !result.key) {
             console.error(

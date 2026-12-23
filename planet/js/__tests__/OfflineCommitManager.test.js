@@ -209,6 +209,18 @@ describe("OfflineCommitManager", () => {
     });
 
     describe("Offline Repo Creation", () => {
+        test("does not repeat a create with an unconfirmed server outcome", async () => {
+            const pending = { repoName: "fixed-name", status: "pending" };
+            storage.data.Projects.p1.pendingRepoCreation = pending;
+            server.addProject.mockImplementation((data, callback) =>
+                callback({ success: false, error: "CREATE_UNCONFIRMED" })
+            );
+            await manager._createPendingRepo("p1", pending);
+            expect(pending.creationUnconfirmed).toBe(true);
+            expect(storage.save).toHaveBeenCalled();
+            await manager._createPendingRepo("p1", pending);
+            expect(server.addProject).toHaveBeenCalledTimes(1);
+        });
         test("queueRepoCreation stores pendingRepoCreation and assigns placeholder GitRepoData", async () => {
             storage.data.Projects.p2 = {
                 ProjectName: "Brand New Track",
@@ -408,7 +420,8 @@ describe("OfflineCommitManager", () => {
             expect(server.addProject).toHaveBeenCalledWith(
                 expect.any(String),
                 expect.any(Function),
-                false
+                false,
+                true
             );
             expect(storage.clearPendingRepoCreation).not.toHaveBeenCalled();
             expect(storage.addGitRepoData).not.toHaveBeenCalled();

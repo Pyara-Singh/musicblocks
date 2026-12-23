@@ -346,13 +346,14 @@ class ProjectStorage {
      * commit without a readable date matches nothing.
      * @param {string} id  project ID
      * @param {Array<{message: string, date: string}>} commits  cached commits, newest first
+     * @param {string} [repoName] repository whose history is being reconciled
      * @returns {Promise<void>}
      */
-    async removeSyncedDrafts(id, commits) {
+    async removeSyncedDrafts(id, commits, repoName) {
         const drafts = this.data.Projects[id]?.commitDrafts;
         if (!Array.isArray(drafts) || !Array.isArray(commits) || commits.length === 0) return;
         const synced = drafts
-            .filter(d => d.status === "synced")
+            .filter(d => d.status === "synced" && (!repoName || d.repoName === repoName))
             .sort((a, b) => b.timestamp - a.timestamp);
         const remove = new Set();
         let before = Infinity;
@@ -506,6 +507,7 @@ class ProjectStorage {
         if (outcome.outcome === "synced") {
             draft.status = "synced";
             draft.sha = outcome.sha || null;
+            if (outcome.repoName) draft.repoName = outcome.repoName;
         }
     }
 

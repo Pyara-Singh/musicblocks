@@ -98,8 +98,8 @@ describe("OfflineCommitManager", () => {
                     if (sha) draft.sha = sha;
                 }
             }),
-            removeSyncedDrafts: jest.fn(async (id, commits) =>
-                ProjectStorage.prototype.removeSyncedDrafts.call(storage, id, commits)
+            removeSyncedDrafts: jest.fn(async (id, commits, repo) =>
+                ProjectStorage.prototype.removeSyncedDrafts.call(storage, id, commits, repo)
             ),
             save: jest.fn(async () => {})
         };
@@ -376,6 +376,27 @@ describe("OfflineCommitManager", () => {
         expect(postedMessages.some(message => message.type === "MB_SYNC_COMPLETE")).toBe(false);
     });
 
+    test("acknowledges a confirmed upload while the outcome write is still pending", async () => {
+        let finishWrite;
+        storage.save.mockResolvedValueOnce().mockImplementationOnce(
+            () =>
+                new Promise(resolve => {
+                    finishWrite = resolve;
+                })
+        );
+        await expect(
+            manager.dispatchOnline("p1", "song", "save", 1, async () => ({ success: true }))
+        ).resolves.toEqual({ success: true });
+        const receipt = manager._pendingStatusWrites.get("p1");
+        const key = manager._receiptKey("p1", receipt);
+        expect(localStorage.getItem(key)).not.toBeNull();
+        finishWrite();
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(localStorage.getItem(key)).toBeNull();
+    });
+
     test("applies a saved receipt to a restored backup only when its replay marker matches", async () => {
         const draft = { id: "restored", status: "pending", data: "A" };
         storage.data.Projects.p1.commitDrafts = [draft];
@@ -401,7 +422,13 @@ describe("OfflineCommitManager", () => {
                 setItem: async (key, value) => records.set(key, value)
             };
             const draft = { id: "a", status: "pending", data: "A" };
-            const receipt = { id: "a", attemptId: "attempt-a", outcome: "synced", sha: "sha-a" };
+            const receipt = {
+                id: "a",
+                attemptId: "attempt-a",
+                outcome: "synced",
+                sha: "sha-a",
+                repoName: "repo"
+            };
             const marker = manager._replayKey("p1", draft);
             const key = manager._receiptKey("p1", receipt);
             localStorage.setItem(marker, receipt.attemptId);
@@ -424,7 +451,7 @@ describe("OfflineCommitManager", () => {
             records.delete(store.LocalStorageKey);
             await store.restore();
             expect(store.data.Projects.p1.commitDrafts).toEqual([
-                { ...draft, status: "synced", sha: "sha-a" }
+                { ...draft, status: "synced", sha: "sha-a", repoName: "repo" }
             ]);
             await manager.syncPending("p1", "repo", "key");
             expect(server.editProject).not.toHaveBeenCalled();
@@ -2093,8 +2120,29 @@ describe("OfflineCommitManager", () => {
 
         test("refreshCache leaves pending drafts alone", async () => {
             storage.data.Projects.p1.commitDrafts = [
-                { id: "d1", message: "Synced", timestamp: 1000, status: "synced", sha: null },
-                { id: "d2", message: "Not yet", timestamp: 2000, status: "pending", sha: null }
+                {
+                    id: "d1",
+                    message: "Synced",
+                    timestamp: 1000,
+                    status: "synced",
+                    repoName: "my-jazz-project-12345678"
+                },
+                { id: "d2", message: "Not yet", timestamp: 2000, status: "pending" },
+                {
+                    id: "d3",
+                    message: "Synced",
+                    timestamp: 1200,
+                    status: "synced",
+                    repoName: "former-repo",
+                    data: "old snapshot"
+                },
+                {
+                    id: "d4",
+                    message: "Synced",
+                    timestamp: 1500,
+                    status: "synced",
+                    data: "legacy snapshot"
+                }
             ];
             server.getCommitHistory.mockImplementation((repo, cb) => {
                 cb({ success: true, data: [{ sha: "s1", message: "Synced", date: "2026-08-01" }] });
@@ -2102,7 +2150,11 @@ describe("OfflineCommitManager", () => {
 
             await manager.refreshCache("p1", "my-jazz-project-12345678");
 
-            expect(storage.data.Projects.p1.commitDrafts.map(d => d.id)).toEqual(["d2"]);
+            expect(storage.data.Projects.p1.commitDrafts.map(d => d.id)).toEqual([
+                "d2",
+                "d3",
+                "d4"
+            ]);
         });
 
         test("refreshCache keeps synced drafts the cached history doesn't cover", async () => {
@@ -2111,6 +2163,7 @@ describe("OfflineCommitManager", () => {
                 message: `Save ${i}`,
                 timestamp: i * 1000,
                 status: "synced",
+                repoName: "my-jazz-project-12345678",
                 sha: null
             }));
             server.getCommitHistory.mockImplementation((repo, cb) => {

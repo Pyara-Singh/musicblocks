@@ -591,6 +591,7 @@ class OfflineCommitManager {
                     delete draft.attemptId;
                     if (receipt.outcome === "synced") {
                         draft.status = "synced";
+                        if (receipt.repoName) draft.repoName = receipt.repoName;
                         if (receipt.sha) draft.sha = receipt.sha;
                         receipt.historyChanged = true;
                     }
@@ -724,7 +725,8 @@ class OfflineCommitManager {
             projectId,
             intent,
             result.offline ? "retry" : "remove",
-            true
+            true,
+            result.success === true && !result.offline
         );
         if (
             result.offline &&
@@ -745,16 +747,41 @@ class OfflineCommitManager {
         return durable ? result : { ...result, cleanupPending: true };
     }
 
-    async _persistOutcome(projectId, draft, outcome, online = false) {
+    async _persistOutcome(projectId, draft, outcome, online = false, confirmed = false) {
         const receipt = {
             projectId,
             id: draft.id,
             attemptId: draft.attemptId,
             replayKey: this._replayKey(projectId, draft),
             outcome,
-            sha: draft.sha
+            sha: draft.sha,
+            repoName: draft.repoName
         };
         this._pendingStatusWrites.set(projectId, receipt);
+        if (confirmed) {
+            // A remote acknowledgement must reach the editor even when IndexedDB is stalled.
+            // Keep the receipt until the serialized storage write has completed.
+            const key = this._receiptKey(projectId, receipt);
+            let recorded = false;
+            try {
+                localStorage.setItem(key, JSON.stringify(receipt));
+                recorded = true;
+            } catch (_) {
+                // The in-memory barrier still prevents a later upload from bypassing cleanup.
+            }
+            Promise.resolve()
+                .then(() => this.storage.save(receipt))
+                .then(() => {
+                    if (this._pendingStatusWrites.get(projectId) === receipt)
+                        this._pendingStatusWrites.delete(projectId);
+                    this._clearReplay(projectId, draft);
+                    if (recorded) localStorage.removeItem(key);
+                })
+                .catch(() => {
+                    // Retry cleanup in the project queue before any later upload.
+                });
+            return recorded;
+        }
         try {
             if (outcome === "synced")
                 await this.storage.updateDraftStatus(
@@ -990,6 +1017,7 @@ class OfflineCommitManager {
 
                 // An older history response cannot account for this snapshot.
                 this._historyRequests?.delete(projectId);
+                draft.repoName = repo;
                 draft.status = "synced";
                 if (result.sha) draft.sha = result.sha;
                 syncedCount++;
@@ -1103,7 +1131,7 @@ class OfflineCommitManager {
         // offline timeline (PUT /edit returns no sha to match them by), each keeping a full
         // project copy. The cache holds only the newest 3 commits, so older synced drafts are
         // never matched and stay as the offline record of those saves.
-        await this.storage.removeSyncedDrafts(projectId, metaOnly);
+        await this.storage.removeSyncedDrafts(projectId, metaOnly, repo);
 
         console.debug(
             `[OfflineCommitManager] Cache refreshed for ${repo}: ${metaOnly.length} commits`

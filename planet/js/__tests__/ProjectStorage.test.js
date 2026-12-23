@@ -137,6 +137,24 @@ describe("ProjectStorage", () => {
             expect(await storage.get(storage.BackupStorageKey)).toEqual(backup);
         });
 
+        it("refuses to overwrite another tab's saved recovery decision", async () => {
+            await storage.set(storage.LocalStorageKey, {
+                Projects: { song: { recoveredPendingOperations: true } }
+            });
+            const otherTab = new ProjectStorage(mockPlanet);
+            otherTab.LocalStorage = mockLocalforage;
+            await storage.restore();
+            await otherTab.restore();
+            delete storage.data.Projects.song.recoveredPendingOperations;
+            await storage.save();
+
+            otherTab.data.Projects.song.ProjectName = "Stale edit";
+            await expect(otherTab.save()).rejects.toThrow("changed in another tab");
+            expect(await storage.get(storage.LocalStorageKey)).toEqual({
+                Projects: { song: {} }
+            });
+        });
+
         it("should save data under the primary key", async () => {
             storage.data = { Projects: {}, LikedProjects: {} };
             await storage.save();

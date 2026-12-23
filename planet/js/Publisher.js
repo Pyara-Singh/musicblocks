@@ -399,6 +399,20 @@ class Publisher {
                 );
                 return;
             }
+            if (projectEntry.pendingRepoCreation?.status === "pending") {
+                this.afterPublishProject(
+                    {
+                        success: false,
+                        error: _(
+                            "Wait for this project's repository setup to finish before publishing."
+                        )
+                    },
+                    id,
+                    title.value,
+                    published
+                );
+                return;
+            }
             const gitRepoData = projectEntry.GitRepoData;
             const existingPublished = projectEntry.PublishedData;
 

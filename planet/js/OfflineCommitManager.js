@@ -222,7 +222,11 @@ class OfflineCommitManager {
      * @returns {Promise<{ success: boolean, synced: number }>}
      */
     async _createPendingRepo(projectId, pendingCreation) {
-        if (this.storage.data?.Projects?.[projectId]?.recoveredPendingOperations) {
+        const project = this.storage.data?.Projects?.[projectId];
+        if (!this.isOnline) {
+            return { success: false, synced: 0, error: "OFFLINE_RETRY_REQUIRED" };
+        }
+        if (project?.recoveredPendingOperations) {
             return { success: false, synced: 0, error: "RECOVERED_OPERATIONS_PAUSED" };
         }
         // Sort drafts oldest-first; the first draft's data becomes the initial commit
@@ -249,14 +253,22 @@ class OfflineCommitManager {
         });
 
         const result = await new Promise(resolve => {
-            this.server.addProject(payload, resolve);
+            Promise.resolve(this.server.addProject(payload, resolve, true)).catch(() =>
+                resolve({ success: false })
+            );
         });
 
-        if (!result || !result.success) {
+        if (!result?.success || result.offline || !result.repository || !result.key) {
             console.error(
                 `[OfflineCommitManager] Failed to create pending repo for project ${projectId}:`,
                 result?.error
             );
+            return { success: false, synced: 0 };
+        }
+        if (
+            this.storage.data?.Projects?.[projectId] !== project ||
+            project?.pendingRepoCreation !== pendingCreation
+        ) {
             return { success: false, synced: 0 };
         }
 
@@ -342,6 +354,7 @@ class OfflineCommitManager {
 
             // Pass 1 — create any pending repos first (each triggers its own syncPending)
             for (const id of Object.keys(projects)) {
+                if (!this.isOnline) break;
                 if (this._hasPendingRepo(id)) {
                     const pending = projects[id].pendingRepoCreation;
                     try {
@@ -359,15 +372,15 @@ class OfflineCommitManager {
 
             // Pass 2 — sync pending commits for projects with existing real repos
             for (const id of Object.keys(projects)) {
+                if (!this.isOnline) break;
                 // Skip projects whose repo is still being created (Pass 1 handles them)
                 if (this._hasPendingRepo(id)) continue;
 
-                const hasPending = (projects[id].commitDrafts || []).some(
-                    d => d.status === "pending"
-                );
-                if (!hasPending) continue;
+                const project = this.storage.data?.Projects?.[id];
+                if (!Array.isArray(project?.commitDrafts)) continue;
+                if (!project.commitDrafts.some(d => d?.status === "pending")) continue;
 
-                const gitData = projects[id].GitRepoData;
+                const gitData = project.GitRepoData;
 
                 if (!gitData?.repoName || !gitData?.hashedKey) {
                     console.warn(

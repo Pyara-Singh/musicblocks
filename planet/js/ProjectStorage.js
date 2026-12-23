@@ -507,7 +507,7 @@ class ProjectStorage {
     }
 
     async save() {
-        const run = this._saveQueue.then(async () => {
+        const write = async () => {
             this._saveInProgress = true;
             try {
                 // Write backup of current persisted data before overwriting primary.
@@ -522,6 +522,14 @@ class ProjectStorage {
                         backupCandidate = null;
                     }
                 }
+                if (
+                    this._loadedPrimary !== undefined &&
+                    JSON.stringify(existing) !== this._loadedPrimary
+                ) {
+                    throw new Error(
+                        "Planet storage changed in another tab. Reopen Planet to reload it."
+                    );
+                }
                 if (isValidProjectStorage(backupCandidate)) {
                     try {
                         await this.set(this.BackupStorageKey, existing);
@@ -530,12 +538,15 @@ class ProjectStorage {
                     }
                 }
 
-                await this.set(this.LocalStorageKey, this.data);
+                const saved = JSON.stringify(this.data);
+                await this.set(this.LocalStorageKey, JSON.parse(saved));
+                this._loadedPrimary = saved;
                 this.TimeLastSaved = Date.now();
             } finally {
                 this._saveInProgress = false;
             }
-        });
+        };
+        const run = this._saveQueue.then(() => this._withStorageLock(write));
 
         // Keep the queue chain alive for later saves; callers observe the
         // failure through the returned promise.
@@ -546,9 +557,20 @@ class ProjectStorage {
         return run;
     }
 
+    _withStorageLock(operation) {
+        return navigator.locks
+            ? navigator.locks.request("musicblocks-planet-storage", operation)
+            : operation();
+    }
+
     async restore() {
+        return this._withStorageLock(() => this._restoreLibrary());
+    }
+
+    async _restoreLibrary() {
         this._restoredFromBackup = false;
-        let currentData = await this.get(this.LocalStorageKey);
+        const currentData = await this.get(this.LocalStorageKey);
+        this._loadedPrimary = JSON.stringify(currentData);
 
         try {
             this.data = typeof currentData === "string" ? JSON.parse(currentData) : currentData;
@@ -566,8 +588,11 @@ class ProjectStorage {
                     const recovered =
                         typeof backupData === "string" ? JSON.parse(backupData) : backupData;
                     if (isValidProjectStorage(recovered)) {
-                        for (const project of Object.values(recovered.Projects)) {
-                            if (!project || typeof project !== "object") continue;
+                        for (const [id, project] of Object.entries(recovered.Projects)) {
+                            if (!project || typeof project !== "object" || Array.isArray(project)) {
+                                delete recovered.Projects[id];
+                                continue;
+                            }
                             if (Array.isArray(project.commitDrafts)) {
                                 project.commitDrafts = project.commitDrafts.filter(
                                     draft => draft && typeof draft === "object"
@@ -597,6 +622,7 @@ class ProjectStorage {
                         // Re-persist recovered data as primary.
                         try {
                             await this.set(this.LocalStorageKey, this.data);
+                            this._loadedPrimary = JSON.stringify(this.data);
                         } catch (writeError) {
                             console.error(
                                 "[ProjectStorage] Could not persist recovered data:",

@@ -394,6 +394,29 @@ describe("OfflineCommitManager", () => {
             expect(storage.data.Projects.p1.commitDrafts[0].data).toBe("old");
         });
 
+        test("leaves both pending creations intact when connectivity drops during replay", async () => {
+            const projects = storage.data.Projects;
+            const first = { status: "pending", repoName: "first" };
+            const second = { status: "pending", repoName: "second" };
+            projects.p1.pendingRepoCreation = first;
+            projects.p2 = { pendingRepoCreation: second, commitDrafts: [] };
+            server.addProject.mockImplementation((payload, callback) => {
+                manager._monitor.isOnline = false;
+                callback({ success: true, offline: true, repository: "placeholder" });
+            });
+
+            await manager._onOnline();
+            expect(server.addProject).toHaveBeenCalledTimes(1);
+            expect(server.addProject).toHaveBeenCalledWith(
+                expect.any(String),
+                expect.any(Function),
+                true
+            );
+            expect(projects.p1.pendingRepoCreation).toBe(first);
+            expect(projects.p2.pendingRepoCreation).toBe(second);
+            expect(storage.addGitRepoData).not.toHaveBeenCalled();
+        });
+
         test("notifies only after queued commits actually sync", async () => {
             const onSyncComplete = jest.fn();
 

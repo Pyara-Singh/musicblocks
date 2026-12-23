@@ -767,13 +767,17 @@ class ServerInterface {
      * @param {string}   serialisedProjectJSON  JSON string from Publisher
      * @param {Function} callback               called with { success, key, repository }
      */
-    async addProject(serialisedProjectJSON, callback) {
+    async addProject(serialisedProjectJSON, callback, onlineOnly = false) {
         // ── Offline guard ────────────────────────────────────────────────
         // If we have no internet, queue the repo creation locally.
         // A placeholder repo ID is assigned so offline commits can still be saved.
         // When back online, _createPendingRepo() will replay POST /create
         // and push all pending commits in order.
         if (this.offlineManager && !this.offlineManager.isOnline) {
+            if (onlineOnly) {
+                callback({ success: false, error: "OFFLINE_RETRY_REQUIRED" });
+                return;
+            }
             let projectObj;
             try {
                 projectObj = JSON.parse(serialisedProjectJSON);

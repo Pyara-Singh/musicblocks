@@ -28,6 +28,29 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
     let iframeMessages;
     let mockIframe;
 
+    const useSaveQueue = (projectId = "p1", overrides = {}) => {
+        const manager = {
+            server: { readEditResponse: ServerInterface.prototype.readEditResponse },
+            commitAfterPending: (id, repo, key, save) => save(),
+            dispatchOnline: async (id, data, message, order, send) => {
+                let result;
+                try {
+                    result = await send();
+                } catch (_) {
+                    result = { uncertain: true };
+                }
+                return result.uncertain
+                    ? { success: true, offline: true, uncertain: true }
+                    : result;
+            },
+            ...overrides
+        };
+        mockActivity.planet.planet = { OfflineCommitManager: manager };
+        if (!mockActivity.planet.getCurrentGitRepoData)
+            mockActivity.planet.getCurrentGitRepoData = () => ({ projectId });
+        return manager;
+    };
+
     beforeEach(() => {
         localStorage.clear();
         GitDropdownUI.gitStorage._reset();
@@ -144,6 +167,7 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
                 json: () =>
                     Promise.resolve({
                         success: true,
+                        message: "Project updated successfully",
                         repository: "test-repo",
                         key: "key-123",
                         sha: "sha-new"
@@ -570,15 +594,17 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
             jest.spyOn(gitDropdown, "_isOffline").mockImplementation(() => offline);
             const snapshot = gitDropdown._getProjectData();
             const draft = jest.spyOn(gitDropdown, "_saveOfflineDraft").mockResolvedValue(true);
-            mockActivity.planet.planet = {
-                OfflineCommitManager: {
-                    reserveSave: () => 42,
-                    commitAfterPending: jest.fn((id, repo, key, save) => {
-                        offline = true;
-                        return save();
-                    })
+            const manager = useSaveQueue("p1", {
+                reserveSave: () => 42,
+                commitAfterPending: jest.fn((id, repo, key, save) => {
+                    offline = true;
+                    return save();
+                }),
+                server: {
+                    commitProject: jest.fn(),
+                    readEditResponse: ServerInterface.prototype.readEditResponse
                 }
-            };
+            });
             expect(await gitDropdown._doCommit("repo", "key", "save")).toBe(true);
             expect(global.fetch).not.toHaveBeenCalled();
             expect(draft).toHaveBeenCalledWith(
@@ -586,11 +612,11 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
                 "key",
                 snapshot,
                 "save",
-                undefined,
+                "p1",
                 expect.any(String),
                 42,
                 false,
-                undefined
+                manager.server
             );
         });
 
@@ -605,9 +631,7 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
                 await pending;
                 return save();
             });
-            mockActivity.planet.planet = {
-                OfflineCommitManager: { commitAfterPending, reserveSave: () => 42 }
-            };
+            useSaveQueue("p1", { commitAfterPending, reserveSave: () => 42 });
             const saving = gitDropdown._doCommit("my-repo", "my-key", "New save");
             const originalHash = gitDropdown._simpleHash(mockActivity.prepareExport());
             expect(global.fetch).not.toHaveBeenCalled();
@@ -629,11 +653,9 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
 
         test("does not bypass a failed pending sync with an online write", async () => {
             jest.spyOn(gitDropdown, "_isOffline").mockReturnValue(false);
-            mockActivity.planet.planet = {
-                OfflineCommitManager: {
-                    commitAfterPending: jest.fn().mockRejectedValue(new Error("sync failed"))
-                }
-            };
+            useSaveQueue("p1", {
+                commitAfterPending: jest.fn().mockRejectedValue(new Error("sync failed"))
+            });
             expect(await gitDropdown._doCommit("my-repo", "my-key", "New save")).toBe(false);
             expect(global.fetch).not.toHaveBeenCalled();
         });
@@ -641,13 +663,11 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
         test("does not turn a pending-sync server rejection into an offline save", async () => {
             jest.spyOn(gitDropdown, "_isOffline").mockReturnValue(false);
             const offline = jest.spyOn(gitDropdown, "_saveOfflineDraft");
-            mockActivity.planet.planet = {
-                OfflineCommitManager: {
-                    commitAfterPending: jest.fn((id, repo, key, save, order, fallback) =>
-                        fallback(new Error("FORBIDDEN"))
-                    )
-                }
-            };
+            useSaveQueue("p1", {
+                commitAfterPending: jest.fn((id, repo, key, save, order, fallback) =>
+                    fallback(new Error("FORBIDDEN"))
+                )
+            });
             expect(await gitDropdown._doCommit("repo", "key", "save")).toBe(false);
             expect(offline).not.toHaveBeenCalled();
         });
@@ -660,18 +680,16 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
                 const fallback = jest
                     .spyOn(gitDropdown, "_saveOfflineDraft")
                     .mockResolvedValue(true);
-                mockActivity.planet.planet = {
-                    OfflineCommitManager: {
-                        reserveSave: () => 43,
-                        commitAfterPending: jest.fn((id, repo, key, save, order, onFailure) =>
-                            onFailure(
-                                Object.assign(new Error(error), {
-                                    uncertain: error === "Bad Gateway"
-                                })
-                            )
+                const manager = useSaveQueue("p1", {
+                    reserveSave: () => 43,
+                    commitAfterPending: jest.fn((id, repo, key, save, order, onFailure) =>
+                        onFailure(
+                            Object.assign(new Error(error), {
+                                uncertain: error === "Bad Gateway"
+                            })
                         )
-                    }
-                };
+                    )
+                });
                 expect(await gitDropdown._doCommit("repo", "key", "save")).toBe(true);
                 expect(global.fetch).not.toHaveBeenCalled();
                 expect(fallback).toHaveBeenCalledWith(
@@ -679,11 +697,11 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
                     "key",
                     snapshot,
                     "save",
-                    undefined,
+                    "p1",
                     expect.any(String),
                     43,
                     false,
-                    undefined
+                    manager.server
                 );
             }
         );
@@ -694,6 +712,7 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
                 const manager = Object.create(OfflineCommitManager.prototype);
                 manager._projectOperations = new Map();
                 manager._draftOrders = new Map();
+                manager._draftWrites = new Map();
                 manager._pendingStatusWrites = new Map();
                 manager._saveSequence = 0;
                 manager._monitor = { isOnline: false };
@@ -805,6 +824,7 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
                     const manager = Object.create(OfflineCommitManager.prototype);
                     manager._projectOperations = new Map();
                     manager._draftOrders = new Map();
+                    manager._draftWrites = new Map();
                     manager._pendingStatusWrites = new Map();
                     manager._saveSequence = 0;
                     manager._monitor = { isOnline: true };
@@ -927,6 +947,8 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
         );
 
         test("commits to backend online and updates session hashes", async () => {
+            const manager = useSaveQueue();
+            manager.server._invalidateEditedProject = jest.fn();
             jest.spyOn(gitDropdown, "_isOffline").mockReturnValue(false);
 
             global.fetch.mockResolvedValueOnce({
@@ -934,7 +956,7 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
                 status: 200,
                 json: () =>
                     Promise.resolve({
-                        success: true,
+                        message: "Project updated successfully",
                         sha: "commit-sha-789"
                     })
             });
@@ -949,13 +971,10 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
                 })
             );
 
-            expect(localStorage.getItem("mbGitLastSavedHash")).toBeTruthy();
-            expect(localStorage.getItem("mbGitCurrentSha")).toBeNull();
+            expect(localStorage.getItem("mbGitLastSavedHash:p1")).toBeTruthy();
+            expect(localStorage.getItem("mbGitCurrentSha:p1")).toBeNull();
             expect(saved).toBe(true);
-            expect(mockIframe.contentWindow.postMessage).toHaveBeenCalledWith(
-                { type: "MB_GIT_UPDATED", repoName: "my-repo" },
-                window.location.origin
-            );
+            expect(manager.server._invalidateEditedProject).toHaveBeenCalledWith("my-repo");
         });
 
         test("saves commit draft via MB_OFFLINE_COMMIT when offline", async () => {
@@ -1069,9 +1088,8 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
             async phase => {
                 jest.useFakeTimers();
                 jest.spyOn(gitDropdown, "_isOffline").mockReturnValue(false);
-                const fallback = jest
-                    .spyOn(gitDropdown, "_saveOfflineDraft")
-                    .mockResolvedValue(true);
+                jest.spyOn(gitDropdown, "_showToast").mockImplementation(() => {});
+                useSaveQueue();
                 const remove = jest.spyOn(window, "removeEventListener");
                 global.fetch.mockImplementationOnce((url, { signal }) => {
                     const stalled = () =>
@@ -1082,13 +1100,13 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
                         });
                     return phase === "fetch"
                         ? stalled()
-                        : Promise.resolve({ ok: false, status: 500, json: stalled });
+                        : Promise.resolve({ ok: false, status: 500, text: stalled });
                 });
                 try {
                     const result = gitDropdown._doCommit("repo", "key", "save");
                     await jest.advanceTimersByTimeAsync(gitDropdown.RequestTimeout);
                     await expect(result).resolves.toBe(true);
-                    expect(fallback.mock.calls[0][7]).toBe(true);
+                    expect(localStorage.getItem("mbGitLastSavedHash:p1")).toBeTruthy();
                     expect(remove).toHaveBeenCalledWith("offline", expect.any(Function));
                     expect(jest.getTimerCount()).toBe(0);
                 } finally {
@@ -1203,8 +1221,8 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
         });
 
         test("aborts an in-flight toolbar write on the browser offline event", async () => {
+            useSaveQueue();
             jest.spyOn(gitDropdown, "_isOffline").mockReturnValue(false);
-            const fallback = jest.spyOn(gitDropdown, "_saveOfflineDraft").mockResolvedValue(true);
             global.fetch.mockImplementationOnce(
                 (url, { signal }) =>
                     new Promise((resolve, reject) => {
@@ -1216,30 +1234,26 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
             const result = gitDropdown._doCommit("repo", "key", "save");
             window.dispatchEvent(new Event("offline"));
             await expect(result).resolves.toBe(true);
-            expect(fallback.mock.calls[0][7]).toBe(true);
+            expect(localStorage.getItem("mbGitLastSavedHash:p1")).toBeTruthy();
         });
 
-        test("sends uncertain writes only through the held-draft message", async () => {
+        test("saves locally without dispatching a PUT before Planet is ready", async () => {
             jest.spyOn(gitDropdown, "_isOffline").mockReturnValue(false);
-            global.fetch.mockRejectedValueOnce(new TypeError("Failed to fetch"));
-
-            const saved = await gitDropdown._doCommit("my-repo", "my-key", "Network drop");
+            const saved = await gitDropdown._doCommit("my-repo", "my-key", "Startup");
 
             expect(mockIframe.contentWindow.postMessage).toHaveBeenCalledWith(
                 expect.objectContaining({
-                    type: "MB_OFFLINE_COMMIT_HELD",
-                    commitMessage: "Network drop"
+                    type: "MB_OFFLINE_COMMIT",
+                    commitMessage: "Startup"
                 }),
                 "*"
             );
             expect(saved).toBe(true);
-            expect(mockIframe.contentWindow.postMessage).not.toHaveBeenCalledWith(
-                expect.objectContaining({ type: "MB_OFFLINE_COMMIT" }),
-                expect.anything()
-            );
+            expect(global.fetch).not.toHaveBeenCalled();
         });
 
         test("reports a permission failure when the server rejects the commit", async () => {
+            useSaveQueue();
             jest.spyOn(gitDropdown, "_isOffline").mockReturnValue(false);
             global.fetch.mockResolvedValueOnce({
                 ok: false,
@@ -1261,7 +1275,8 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
             );
         });
 
-        test("reports a server failure when the commit returns an error status", async () => {
+        test("keeps a local copy when the server returns an ambiguous error status", async () => {
+            useSaveQueue();
             jest.spyOn(gitDropdown, "_isOffline").mockReturnValue(false);
             global.fetch.mockResolvedValueOnce({
                 ok: false,
@@ -1272,14 +1287,14 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
 
             const saved = await gitDropdown._doCommit("my-repo", "my-key", "Broken moment");
 
-            expect(saved).toBe(false);
+            expect(saved).toBe(true);
             expect(mockIframe.contentWindow.postMessage).not.toHaveBeenCalledWith(
                 expect.objectContaining({ type: "MB_GIT_UPDATED" }),
                 expect.any(String)
             );
             expect(showToast).toHaveBeenCalledWith(
-                "Could not save this moment — the server returned an error.",
-                "error"
+                expect.stringContaining("earlier online save is unconfirmed"),
+                "info"
             );
         });
 
@@ -1627,7 +1642,8 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
             [
                 "incomplete legacy vibrato with fewer than 2 connections",
                 [[0, "vibrato", 0, 0, [null]]]
-            ]
+            ],
+            ["incomplete settimbre with fewer than 2 connections", [[0, "settimbre", 0, 0, [null]]]]
         ])(
             "_restoreCommit rejects structurally invalid %s without clearing workspace or saved state",
             async (_label, badPayload) => {
@@ -2026,6 +2042,7 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
             localStorage.setItem("mbGitRepoName", "drum-beat");
             localStorage.setItem("mbGitHashedKey", "drum-key");
             useProject(guitar);
+            useSaveQueue("guitar");
             jest.spyOn(gitDropdown, "_isOffline").mockReturnValue(false);
 
             await gitDropdown._showCommitFlow();
@@ -2116,6 +2133,8 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
 
         test("keeps a draft on the project it started in when the project changes mid-commit", async () => {
             useProject(guitar);
+            const manager = useSaveQueue("guitar");
+            const dispatch = jest.spyOn(manager, "dispatchOnline");
             jest.spyOn(gitDropdown, "_isOffline").mockReturnValue(false);
             global.fetch.mockImplementationOnce(async () => {
                 useProject(copy);
@@ -2124,10 +2143,14 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
 
             await gitDropdown._doCommit("guitar-song", "guitar-key", "Lost connection");
 
-            expect(mockIframe.contentWindow.postMessage).toHaveBeenCalledWith(
-                expect.objectContaining({ type: "MB_OFFLINE_COMMIT_HELD", projectId: "guitar" }),
-                "*"
+            expect(dispatch).toHaveBeenCalledWith(
+                "guitar",
+                expect.anything(),
+                "Lost connection",
+                expect.any(Number),
+                expect.any(Function)
             );
+            expect(localStorage.getItem("mbGitLastSavedHash:copy")).toBeNull();
         });
 
         test("keeps the Time Travel position of each project", async () => {
@@ -2186,10 +2209,15 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
             localStorage.setItem("mbGitCurrentSha:guitar", "riff-sha");
             localStorage.setItem("mbGitCurrentSha:drums", "groove-sha");
             useProject(guitar);
+            useSaveQueue("guitar");
             jest.spyOn(gitDropdown, "_isOffline").mockReturnValue(false);
             global.fetch.mockImplementationOnce(async () => {
                 useProject({ ...guitar, projectId: "drums", repoName: "drum-beat" });
-                return { ok: true, status: 200, json: () => Promise.resolve({ success: true }) };
+                return {
+                    ok: true,
+                    status: 200,
+                    json: async () => ({ message: "Project updated successfully" })
+                };
             });
 
             await gitDropdown._doCommit("guitar-song", "guitar-key", "Chorus");
@@ -3300,6 +3328,33 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
                     source: mockIframe.contentWindow
                 })
             );
+
+        test("the default name for a saved moment goes through _()", async () => {
+            window.MBDialog.prompt.mockResolvedValueOnce(null);
+            localStorage.setItem("mbGitRepoName", "my-song");
+
+            await gitDropdown._showCommitFlow();
+
+            const { defaultValue } = window.MBDialog.prompt.mock.calls[0][0];
+            expect(defaultValue).toMatch(/^\[Saved at .+ on .+\]$/);
+            expect(defaultValue).not.toMatch(/%[12s]/);
+        });
+
+        test("a translation can put the date before the time", async () => {
+            global._ = () => "%2, %1";
+            jest.spyOn(Date.prototype, "toLocaleTimeString").mockReturnValue("TIME");
+            jest.spyOn(Date.prototype, "toLocaleDateString").mockReturnValue("DATE");
+
+            try {
+                expect(gitDropdown._defaultCommitMessage()).toBe("DATE, TIME");
+
+                global._ = () => "%2, %1 / %1";
+                expect(gitDropdown._defaultCommitMessage()).toBe("DATE, TIME / TIME");
+            } finally {
+                Date.prototype.toLocaleTimeString.mockRestore();
+                Date.prototype.toLocaleDateString.mockRestore();
+            }
+        });
 
         test("the track my project dialog goes through _()", async () => {
             window.MBDialog.prompt.mockResolvedValueOnce(null);

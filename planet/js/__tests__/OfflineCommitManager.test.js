@@ -1512,7 +1512,7 @@ describe("OfflineCommitManager", () => {
             expect(writes).toEqual(["A", "C"]);
         });
 
-        test("reconnect preserves order while a newer draft is still persisting", async () => {
+        test("a newer online save waits for a draft that is still persisting", async () => {
             await manager.saveDraft("p1", "A", "older");
             let release, exposed;
             const pause = new Promise(resolve => {
@@ -1522,9 +1522,9 @@ describe("OfflineCommitManager", () => {
                 exposed = resolve;
             });
             storage.addCommitDraft.mockImplementationOnce(async (id, draft) => {
-                storage.data.Projects[id].commitDrafts.push(draft);
                 exposed();
                 await pause;
+                storage.data.Projects[id].commitDrafts.push(draft);
                 return true;
             });
             const saving = manager.saveDraft("p1", "C", "newer");
@@ -1535,10 +1535,13 @@ describe("OfflineCommitManager", () => {
                 callback({ success: true });
             });
             jest.spyOn(manager, "refreshCache").mockResolvedValue();
-            await manager.syncPending("p1", "repo", "key");
-            expect(writes).toEqual(["A", "C"]);
+            const newer = manager.commitAfterPending("p1", "repo", "key", () => writes.push("D"));
+            // Allow the project queue to run while the older draft is still invisible.
+            await new Promise(resolve => setTimeout(resolve, 0));
+            expect(writes).toEqual([]);
             release();
-            await saving;
+            await Promise.all([saving, newer]);
+            expect(writes).toEqual(["A", "C", "D"]);
             expect(manager._draftOrders.size).toBe(0);
         });
 
@@ -1926,12 +1929,12 @@ describe("OfflineCommitManager", () => {
                     repoName: "Offline-Song-abcdef12",
                     hashedKey: "real-secret-key-123"
                 },
-                "*"
+                window.location.origin
             );
 
             expect(window.parent.postMessage).toHaveBeenCalledWith(
                 { type: "MB_SYNC_COMPLETE", synced: 2 },
-                "*"
+                window.location.origin
             );
         });
 
@@ -1968,7 +1971,7 @@ describe("OfflineCommitManager", () => {
             expect(server.editProject).not.toHaveBeenCalled();
             expect(window.parent.postMessage).not.toHaveBeenCalledWith(
                 expect.objectContaining({ type: "MB_SYNC_COMPLETE" }),
-                "*"
+                window.location.origin
             );
         });
     });

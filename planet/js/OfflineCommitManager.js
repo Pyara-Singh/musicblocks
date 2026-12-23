@@ -51,6 +51,7 @@ class OfflineCommitManager {
         this._projectOperations = new Map();
         this._saveSequence = 0;
         this._draftOrders = new Map();
+        this._draftWrites = new Map();
         this._pendingStatusWrites = new Map();
 
         // Auto-trigger on reconnect
@@ -293,9 +294,10 @@ class OfflineCommitManager {
 
         // Notify parent window so toolbar shows the confirmed repo + key
         try {
+            // Our own origin, not "*", since this carries the repo key.
             window.parent?.postMessage(
                 { type: "MB_GIT_STATE", repoName: actualRepoName, hashedKey: realKey },
-                "*"
+                window.location.origin
             );
         } catch (_) {
             /* cross-origin guard */
@@ -406,7 +408,7 @@ class OfflineCommitManager {
                 try {
                     window.parent?.postMessage(
                         { type: "MB_SYNC_COMPLETE", synced: syncedCount },
-                        "*"
+                        window.location.origin
                     );
                 } catch (_) {
                     /* cross-origin guard */
@@ -467,10 +469,14 @@ class OfflineCommitManager {
         this._draftOrders.set(draft.id, order);
         let saved;
         try {
-            saved = await this.storage.addCommitDraft(projectId, draft);
+            const write = this.storage.addCommitDraft(projectId, draft);
+            this._draftWrites.set(draft.id, { projectId, order, write });
+            saved = await write;
         } catch (error) {
             if (!this._pendingDraftIds(projectId).has(draft.id)) this._draftOrders.delete(draft.id);
             throw error;
+        } finally {
+            this._draftWrites.delete(draft.id);
         }
 
         if (!saved) {
@@ -773,7 +779,12 @@ class OfflineCommitManager {
     }
 
     // Include earlier requests that fell back to a draft while this operation waited.
-    _includeEarlierDrafts(projectId, pending, order) {
+    async _includeEarlierDrafts(projectId, pending, order) {
+        // ProjectStorage exposes a draft to replay only after persisting it.
+        const writes = [...this._draftWrites.values()]
+            .filter(draft => draft.projectId === projectId && draft.order < order)
+            .map(draft => draft.write);
+        if (writes.length) await Promise.allSettled(writes);
         for (const id of this._pendingDraftIds(projectId)) {
             if (this._draftOrders.get(id) < order) pending.add(id);
         }
@@ -791,7 +802,7 @@ class OfflineCommitManager {
         return this._queueProjectOperation(
             projectId,
             async () => {
-                this._includeEarlierDrafts(projectId, pending, order);
+                await this._includeEarlierDrafts(projectId, pending, order);
                 if (pending.size > 0) {
                     let result;
                     try {
@@ -827,8 +838,8 @@ class OfflineCommitManager {
     async syncPending(projectId, repoName, hashedKey) {
         const order = this.reserveSave();
         const pending = this._pendingDraftIds(projectId);
-        return this._queueProjectOperation(projectId, () => {
-            this._includeEarlierDrafts(projectId, pending, order);
+        return this._queueProjectOperation(projectId, async () => {
+            await this._includeEarlierDrafts(projectId, pending, order);
             return this._syncPending(projectId, repoName, hashedKey, pending);
         });
     }

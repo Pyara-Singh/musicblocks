@@ -829,8 +829,10 @@ class GitDropdownUI {
                 server
             );
 
+        // Only Planet can persist a save intent and serialize uploads for this project.
+        if (!server) return saveOffline();
+
         if (this._isOffline()) {
-            if (!server?.commitProject) return saveOffline();
             // Reserve a queue slot before reconnect can start another save.
             return offlineManager
                 ._queueProjectOperation(projectId, saveOffline, true)
@@ -867,31 +869,17 @@ class GitDropdownUI {
                         signal: controller.signal
                     });
 
-                    if (server) {
-                        const reply = await server.readEditResponse(res);
-                        if (reply.success) server._invalidateEditedProject?.(repoName);
-                        return reply;
-                    }
-                    // Standalone toolbar (Planet has not initialized).
-                    const data = await res.json().catch(() => null);
-                    return {
-                        success:
-                            res.ok &&
-                            (data?.success === true ||
-                                data?.message === "Project updated successfully"),
-                        status: res.status
-                    };
+                    const reply = await server.readEditResponse(res);
+                    if (reply.success) server._invalidateEditedProject?.(repoName);
+                    return reply;
                 };
-                const result = server
-                    ? await offlineManager.dispatchOnline(
-                          projectId,
-                          projectData,
-                          commitMessage,
-                          saveOrder,
-                          send
-                      )
-                    : await send();
-                if (!server && result.skipped) return saveOffline();
+                const result = await offlineManager.dispatchOnline(
+                    projectId,
+                    projectData,
+                    commitMessage,
+                    saveOrder,
+                    send
+                );
                 if (!result.success) {
                     if (result.error === "LOCAL_COPY_NOT_KEPT") {
                         this._showToast(
@@ -929,13 +917,6 @@ class GitDropdownUI {
                 }
 
                 this._acknowledgeSave(projectId, savedHash, saveOrder);
-                if (!server)
-                    document
-                        .getElementById("planet-iframe")
-                        ?.contentWindow?.postMessage(
-                            { type: "MB_GIT_UPDATED", repoName },
-                            window.location.origin
-                        );
                 try {
                     gitStorage.removeItem(this._projectKey("mbGitCurrentSha", projectId));
                     gitStorage.removeItem(this._projectKey("mbGitCurrentDraftId", projectId));
@@ -957,14 +938,6 @@ class GitDropdownUI {
                 // A failed intent write sent no PUT. Keep this queue slot until
                 // the local draft attempt finishes, even if we are still online.
                 if (e.beforeDispatch) return saveOffline();
-                if (
-                    !server &&
-                    (controller.signal.aborted ||
-                        e.name === "AbortError" ||
-                        e instanceof TypeError ||
-                        this._isOffline())
-                )
-                    return saveOffline(true);
                 console.error("[GitDropdownUI] commit server error:", e);
                 this._showToast(
                     _("Could not save this moment — the server returned an error."),
@@ -976,7 +949,6 @@ class GitDropdownUI {
                 window.removeEventListener("offline", abortOnOffline);
             }
         };
-        if (!offlineManager) return save();
         const fallback = (error, receiptFlushFailed = false) => {
             if (
                 !receiptFlushFailed &&
@@ -2604,7 +2576,8 @@ class GitDropdownUI {
             month: "short",
             year: "numeric"
         });
-        return `Saved at ${time} on ${date}`;
+        //.TRANS: default name for a saved moment, e.g. "Saved at 03:11 PM on Dec 20, 2026". %1 is the time, %2 is the date; they can be reordered.
+        return _("Saved at %1 on %2").replace(/%[12]/g, match => (match === "%1" ? time : date));
     }
 
     _relativeTime(isoDate) {

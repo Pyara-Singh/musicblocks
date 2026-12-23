@@ -257,6 +257,10 @@ class OfflineCommitManager {
             return { success: false, synced: 0 };
         }
 
+        const stillPending = () =>
+            this.storage.data?.Projects?.[projectId]?.pendingRepoCreation === pendingCreation;
+        if (!stillPending()) return { success: false, synced: 0 };
+
         // result.repository should equal pendingCreation.repoName (same name we sent).
         // In the rare case GitHub appended a UUID suffix (name conflict), we update
         // GitRepoData with the actual name the server returned.
@@ -281,7 +285,9 @@ class OfflineCommitManager {
         );
 
         // Clear the pending creation flag
+        if (!stillPending()) return { success: false, synced: 0 };
         await this.storage.clearPendingRepoCreation(projectId);
+        if (!this.storage.data?.Projects?.[projectId]) return { success: false, synced: 0 };
 
         // All drafts (including the first) are pushed as proper named commits
         // via syncPending — do NOT mark any draft as synced here.
@@ -329,7 +335,10 @@ class OfflineCommitManager {
      *  Pass 2: sync pending commits for projects that already had real repos
      */
     async _onOnline() {
-        if (this._syncingAll) return;
+        if (this._syncingAll) {
+            this._syncRequested = true;
+            return;
+        }
         this._syncingAll = true;
         try {
             const projects = this.storage.data?.Projects || {};
@@ -343,7 +352,8 @@ class OfflineCommitManager {
                     try {
                         const result = await this._createPendingRepo(id, pending);
                         syncedCount += result?.synced || 0;
-                        if (!this._hasPendingRepo(id)) publishedCount++;
+                        if (this.storage.data?.Projects?.[id] && !this._hasPendingRepo(id))
+                            publishedCount++;
                     } catch (err) {
                         console.error(
                             `[OfflineCommitManager] Pending repo creation failed for ${id}:`,
@@ -358,12 +368,12 @@ class OfflineCommitManager {
                 // Skip projects whose repo is still being created (Pass 1 handles them)
                 if (this._hasPendingRepo(id)) continue;
 
-                const hasPending = (projects[id].commitDrafts || []).some(
-                    d => d.status === "pending"
-                );
+                const project = this.storage.data?.Projects?.[id];
+                if (!project) continue;
+                const hasPending = (project.commitDrafts || []).some(d => d.status === "pending");
                 if (!hasPending) continue;
 
-                const gitData = projects[id].GitRepoData;
+                const gitData = project.GitRepoData;
 
                 if (!gitData?.repoName || !gitData?.hashedKey) {
                     console.warn(
@@ -416,6 +426,10 @@ class OfflineCommitManager {
             }
         } finally {
             this._syncingAll = false;
+            if (this._syncRequested) {
+                this._syncRequested = false;
+                if (this.isOnline) await this._onOnline();
+            }
         }
     }
 

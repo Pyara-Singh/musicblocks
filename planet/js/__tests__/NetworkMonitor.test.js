@@ -297,6 +297,25 @@ describe("NetworkMonitor", () => {
     });
 
     describe("forceProbe", () => {
+        test("returns each probe's result while only the latest probe updates connectivity", async () => {
+            const onOffline = jest.fn();
+            const monitor = new NetworkMonitor(jest.fn(), onOffline);
+            let finishFirst;
+            mockFetch.mockImplementationOnce(
+                () =>
+                    new Promise(resolve => {
+                        finishFirst = resolve;
+                    })
+            );
+            const first = monitor.forceProbe();
+            await expect(monitor.forceProbe()).resolves.toBe(true);
+            finishFirst({ ok: false, status: 503 });
+            await expect(first).resolves.toBe(false);
+            expect(monitor.isOnline).toBe(true);
+            expect(onOffline).not.toHaveBeenCalled();
+            monitor.destroy();
+        });
+
         test("forces a fresh probe and returns the boolean result", async () => {
             const monitor = new NetworkMonitor();
             expect(mockFetch).toHaveBeenCalledTimes(1);

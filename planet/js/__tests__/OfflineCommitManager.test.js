@@ -363,6 +363,40 @@ describe("OfflineCommitManager", () => {
     });
 
     describe("Automatic On-Reconnect Sync (_onOnline)", () => {
+        test("runs another pass when connectivity recovers during a pending creation", async () => {
+            storage.data.Projects.p1.pendingRepoCreation = { status: "pending", repoName: "song" };
+            jest.spyOn(manager, "syncPending").mockResolvedValue({ success: true, synced: 0 });
+            let finishFirst;
+            server.addProject
+                .mockImplementationOnce((payload, callback) => {
+                    finishFirst = callback;
+                })
+                .mockImplementationOnce((payload, callback) =>
+                    callback({ success: true, repository: "song", key: "key" })
+                );
+            const firstPass = manager.triggerSync();
+            await manager.triggerSync();
+            finishFirst({ success: false, error: "HTTP_503" });
+            await firstPass;
+            expect(server.addProject).toHaveBeenCalledTimes(2);
+            expect(storage.data.Projects.p1.pendingRepoCreation).toBeNull();
+        });
+
+        test("does not recreate a local project deleted while publishing", async () => {
+            storage.data.Projects.p1.pendingRepoCreation = { status: "pending", repoName: "song" };
+            let finish;
+            server.addProject.mockImplementation((payload, callback) => {
+                finish = callback;
+            });
+            const syncing = manager.triggerSync();
+            delete storage.data.Projects.p1;
+            finish({ success: true, repository: "song", key: "key" });
+            await syncing;
+            expect(storage.addGitRepoData).not.toHaveBeenCalled();
+            expect(storage.data.Projects.p1).toBeUndefined();
+            expect(server.editProject).not.toHaveBeenCalled();
+        });
+
         test("keeps pending creation when the server reports only an offline placeholder", async () => {
             const pending = { status: "pending", repoName: "song", projectName: "Song" };
             storage.data.Projects.p1.pendingRepoCreation = pending;

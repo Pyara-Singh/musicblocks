@@ -97,7 +97,7 @@ class NetworkMonitor {
             clearTimeout(timer);
         }
 
-        if (sequence !== this._probeSequence) return this._online;
+        if (sequence !== this._probeSequence) return nowOnline;
         if (nowOnline !== this._online) {
             this._online = nowOnline;
             console.debug(

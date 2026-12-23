@@ -566,9 +566,13 @@ class ProjectStorage {
                     const recovered =
                         typeof backupData === "string" ? JSON.parse(backupData) : backupData;
                     if (isValidProjectStorage(recovered)) {
-                        this.data = recovered;
                         for (const project of Object.values(recovered.Projects)) {
                             if (!project || typeof project !== "object") continue;
+                            if (Array.isArray(project.commitDrafts)) {
+                                project.commitDrafts = project.commitDrafts.filter(
+                                    draft => draft && typeof draft === "object"
+                                );
+                            }
                             if (
                                 project.pendingRepoCreation?.status === "pending" &&
                                 project.GitRepoData?.hashedKey &&
@@ -585,6 +589,7 @@ class ProjectStorage {
                                 project.recoveredPendingOperations = true;
                             }
                         }
+                        this.data = recovered;
                         this._restoredFromBackup = true;
                         console.warn("[ProjectStorage] Restored from backup successfully.");
                         // Re-persist recovered data as primary.

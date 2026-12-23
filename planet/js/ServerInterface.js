@@ -1173,7 +1173,9 @@ class ServerInterface {
         callback,
         forceOffline = false
     ) {
-        const offline = forceOffline || !this.offlineManager?.isOnline;
+        const recoveryPaused =
+            this.Planet?.ProjectStorage?.data?.Projects?.[projectId]?.recoveredPendingOperations;
+        const offline = forceOffline || recoveryPaused || !this.offlineManager?.isOnline;
 
         if (!offline) {
             // ── Online path ──────────────────────────────────────────────
@@ -1227,12 +1229,17 @@ class ServerInterface {
         const result = await this.offlineManager.saveDraft(projectId, projectData, commitMessage);
 
         if (result.saved) {
-            callback({ success: true, offline: true });
+            callback({
+                success: true,
+                offline: true,
+                ...(result.reason ? { reason: result.reason } : {})
+            });
         } else if (result.reason === "cap") {
             callback({
                 success: false,
                 offline: true,
                 error: "OFFLINE_DRAFT_CAP_REACHED",
+                ...(recoveryPaused ? { reason: "RECOVERED_OPERATIONS_PAUSED" } : {}),
                 message:
                     "You have reached the maximum of 5 offline saves. Please connect to the internet to sync your changes before saving again."
             });

@@ -257,7 +257,7 @@ describe("ProjectStorage", () => {
                         pendingRepoCreation: { status: "pending", repoName: "repo" },
                         GitRepoData: { repoName: "repo", hashedKey: "key" }
                     },
-                    c: { ProjectName: "C", commitDrafts: [{ status: "synced" }] },
+                    c: { ProjectName: "C", commitDrafts: [null, { status: "synced" }] },
                     d: {
                         ProjectName: "D",
                         pendingRepoCreation: { status: "pending", repoName: "new" },

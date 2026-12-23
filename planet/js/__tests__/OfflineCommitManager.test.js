@@ -135,6 +135,18 @@ describe("OfflineCommitManager", () => {
     });
 
     describe("Draft Saving & 5-Draft Cap", () => {
+        test("keeps new drafts local when recovered operations await approval", async () => {
+            storage.data.Projects.p1.recoveredPendingOperations = true;
+            await expect(manager.saveDraft("p1", "song", "edit")).resolves.toEqual({
+                saved: true,
+                reason: "RECOVERED_OPERATIONS_PAUSED"
+            });
+            await expect(manager.syncPending("p1", "repo", "key")).resolves.toMatchObject({
+                success: false,
+                error: "RECOVERED_OPERATIONS_PAUSED"
+            });
+            expect(server.editProject).not.toHaveBeenCalled();
+        });
         test("saveDraft successfully saves when under the 5-draft cap", async () => {
             const res = await manager.saveDraft("p1", { note: "C4" }, "first offline edit");
 

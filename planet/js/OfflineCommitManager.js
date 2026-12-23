@@ -454,7 +454,9 @@ class OfflineCommitManager {
         }
 
         console.debug(`[OfflineCommitManager] Draft saved for project ${projectId}:`, draft.id);
-        return { saved: true };
+        return this.storage.data?.Projects?.[projectId]?.recoveredPendingOperations
+            ? { saved: true, reason: "RECOVERED_OPERATIONS_PAUSED" }
+            : { saved: true };
     }
 
     /**

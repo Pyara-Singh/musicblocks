@@ -745,14 +745,15 @@ class GitDropdownUI {
 
     async _doCommit(repoName, hashedKey, commitMessage) {
         const projectData = this._getProjectData();
-        const projectId = this._getProjectGitData()?.projectId;
+        const gitData = this._getProjectGitData();
+        const projectId = gitData?.projectId;
         const thumbnail = this._getThumbnail();
 
         // ── Step 1: instant offline check ────────────────────────────────────
         // navigator.onLine is updated synchronously by the browser when the
         // OS network interface changes — no fetch needed, no waiting.
         // If the device has no network right now, skip straight to offline draft.
-        if (this._isOffline()) {
+        if (gitData?.recoveredPendingOperations || this._isOffline()) {
             return this._saveOfflineDraft(
                 repoName,
                 hashedKey,
@@ -881,11 +882,29 @@ class GitDropdownUI {
             const result = await this._waitForMessage("MB_OFFLINE_COMMIT_RESULT");
             if (result.success) {
                 this.onSaveLocally(projectId);
-                this._showToast(_("Saved offline ✔ — will sync when you reconnect."), "success");
+                if (result.reason === "RECOVERED_OPERATIONS_PAUSED") {
+                    this._showToast(
+                        _(
+                            "Saved locally. Reopen Music Blocks to review and approve syncing recovered changes."
+                        ),
+                        "info"
+                    );
+                } else {
+                    this._showToast(
+                        _("Saved offline ✔ — will sync when you reconnect."),
+                        "success"
+                    );
+                }
                 return true;
             } else if (result.error === "OFFLINE_DRAFT_CAP_REACHED") {
                 this._showToast(
-                    _("You've reached 5 offline saves. Connect to the internet to sync first."),
+                    result.reason === "RECOVERED_OPERATIONS_PAUSED"
+                        ? _(
+                              "You've reached 5 offline saves. Reopen Music Blocks to review and approve syncing recovered changes."
+                          )
+                        : _(
+                              "You've reached 5 offline saves. Connect to the internet to sync first."
+                          ),
                     "error"
                 );
             } else if (result.error === "NO_REPO_WHILE_OFFLINE") {

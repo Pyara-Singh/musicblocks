@@ -853,7 +853,9 @@ describe("Logo initTurtle", () => {
     });
 
     test("initializing one turtle clears its pending input work and preserves other turtles", () => {
-        const cancel = jest.fn();
+        const cancel = jest.fn(() =>
+            logo.inputRequests.splice(logo.inputRequests.indexOf(request), 1)
+        );
         const first = {
             initTurtle: jest.fn(),
             _inputWork: [{ blk: 7 }],
@@ -869,6 +871,7 @@ describe("Logo initTurtle", () => {
         const request = { turtle: 0, cancel };
         const otherCancel = jest.fn();
         const otherRequest = { turtle: 1, cancel: otherCancel };
+        const otherResumeToken = second._inputResumeToken;
         first._inputRequest = request;
         second._inputRequest = otherRequest;
         logo.inputRequests = [request, otherRequest];
@@ -884,7 +887,9 @@ describe("Logo initTurtle", () => {
         expect(second._inputWork).toEqual([{ blk: 8 }]);
         expect(second._inputHandlerContext).toEqual({});
         expect(otherCancel).not.toHaveBeenCalled();
+        expect(logo.inputRequests).toEqual([otherRequest]);
         expect(second._inputRequest).toBe(otherRequest);
+        expect(second._inputResumeToken).toBe(otherResumeToken);
     });
 
     test("initializing clears parked work even when no input request remains", () => {

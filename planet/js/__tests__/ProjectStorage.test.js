@@ -1255,6 +1255,16 @@ describe("ProjectStorage", () => {
             expect(storage.data.Projects.proj1.RemixedFrom.repoName).toBe("guitar-song");
         });
 
+        it("clears cached history only when the linked repository changes", async () => {
+            storage.data.Projects.proj1 = { GitRepoData: { repoName: "old" } };
+            const commits = [{ sha: "old-commit" }];
+            await storage.setCachedCommits("proj1", commits);
+            await storage.addGitRepoData("proj1", "old", "Updated description", [], "key");
+            expect(storage.getCachedCommits("proj1")).toEqual(commits);
+            await storage.addGitRepoData("proj1", "new", "", [], "key");
+            expect(storage.getCachedCommits("proj1")).toEqual([]);
+        });
+
         it("setRemixedFrom should do nothing for a missing project or repo", async () => {
             const saveSpy = jest.spyOn(storage, "save").mockResolvedValue();
             await storage.setRemixedFrom("nonexistent", "guitar-song", "Guitar Song");

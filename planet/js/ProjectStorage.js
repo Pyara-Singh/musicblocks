@@ -226,7 +226,9 @@ class ProjectStorage {
                 DateLastModified: Date.now()
             };
         }
-        this.data.Projects[id].GitRepoData = {
+        const project = this.data.Projects[id];
+        if (project.GitRepoData?.repoName !== repoName) project.cachedCommits = [];
+        project.GitRepoData = {
             repoName,
             description: description || "",
             tags: tags || [],

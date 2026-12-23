@@ -1651,6 +1651,8 @@ class GitDropdownUI {
     }
 
     async _confirmTimeTravel(commitTarget, commitMessage) {
+        const projectId = this._getProjectGitData()?.projectId;
+        const isCurrent = () => this._getProjectGitData()?.projectId === projectId;
         const isDirty = this._hasUnsavedChanges();
 
         if (!isDirty) {
@@ -1672,7 +1674,7 @@ class GitDropdownUI {
                         okText: _("Mark & Go Back"),
                         cancelText: _("Cancel")
                     });
-                    if (msg === null) return;
+                    if (msg === null || !isCurrent()) return;
                     const saved = await this._doCommit(
                         repoName,
                         this._getHashedKey(),
@@ -1680,15 +1682,17 @@ class GitDropdownUI {
                     );
                     if (!saved) return;
                 }
-                await this._restoreCommit(commitTarget, commitMessage);
+                if (isCurrent()) await this._restoreCommit(commitTarget, commitMessage);
             },
             async () => {
-                await this._restoreCommit(commitTarget, commitMessage);
+                if (isCurrent()) await this._restoreCommit(commitTarget, commitMessage);
             }
         );
     }
 
     async _clearChanges(commitTarget, commitMessage) {
+        const projectId = this._getProjectGitData()?.projectId;
+        const isCurrent = () => this._getProjectGitData()?.projectId === projectId;
         const { frame, widget, cleanup } = this._buildSystemDialog(_("Undo Your Changes"));
         this._centerFrame(frame);
 
@@ -1735,7 +1739,7 @@ class GitDropdownUI {
                     okText: _("Mark & Go Back"),
                     cancelText: _("Cancel")
                 });
-                if (userMsg === null) return;
+                if (userMsg === null || !isCurrent()) return;
                 const saved = await this._doCommit(
                     repoName,
                     this._getHashedKey(),
@@ -1743,12 +1747,12 @@ class GitDropdownUI {
                 );
                 if (!saved) return;
             }
-            await this._restoreCommit(commitTarget, commitMessage);
+            if (isCurrent()) await this._restoreCommit(commitTarget, commitMessage);
         });
 
         btnDiscard.addEventListener("click", async () => {
             cleanup();
-            await this._restoreCommit(commitTarget, commitMessage);
+            if (isCurrent()) await this._restoreCommit(commitTarget, commitMessage);
         });
 
         actions.appendChild(btnSave);

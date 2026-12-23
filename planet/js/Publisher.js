@@ -410,7 +410,7 @@ class Publisher {
                       ? existingPublished.repoName
                       : null;
             const existingKey = existingRepoName
-                ? Planet.ServerInterface.getKey(existingRepoName)
+                ? gitRepoData?.hashedKey || Planet.ServerInterface.getKey(existingRepoName)
                 : null;
 
             if (existingRepoName && existingKey) {
@@ -446,44 +446,57 @@ class Publisher {
                 // ── NO REPO YET: create one, then publish ─────────────────
                 const send = JSON.stringify(submitobj);
 
-                Planet.ServerInterface.addProject(send, createData => {
-                    if (!createData.success) {
-                        this.afterPublishProject(createData, id, title.value, published);
-                        return;
-                    }
+                Planet.ServerInterface.addProject(
+                    send,
+                    createData => {
+                        if (!createData.success || !createData.repository || !createData.key) {
+                            if (createData.success) {
+                                createData = { success: false, error: "OFFLINE_RETRY_REQUIRED" };
+                            }
+                            this.afterPublishProject(createData, id, title.value, published);
+                            return;
+                        }
 
-                    const repoName = createData.repository;
-                    const key = createData.key;
+                        const repoName = createData.repository;
+                        const key = createData.key;
 
-                    // Store the repo slug so LocalCard can link to it later.
-                    published.repoName = repoName;
+                        // Store the repo slug so LocalCard can link to it later.
+                        published.repoName = repoName;
 
-                    const descriptionVal =
-                        document.getElementById("publish-description").value || "";
-                    const tagsVal = this.getTags();
-                    Planet.ProjectStorage.addGitRepoData(id, repoName, descriptionVal, tagsVal, key)
-                        .then(() => Planet._postGitState(id))
-                        .catch(e => console.error(e));
+                        const descriptionVal =
+                            document.getElementById("publish-description").value || "";
+                        const tagsVal = this.getTags();
+                        Planet.ProjectStorage.addGitRepoData(
+                            id,
+                            repoName,
+                            descriptionVal,
+                            tagsVal,
+                            key
+                        )
+                            .then(() => Planet._postGitState(id))
+                            .catch(e => console.error(e));
 
-                    // Capture the thumbnail at publish time (canonical image).
-                    const thumbnailVal = this.ProjectTable[id].ProjectImage || null;
+                        // Capture the thumbnail at publish time (canonical image).
+                        const thumbnailVal = this.ProjectTable[id].ProjectImage || null;
 
-                    Planet.ServerInterface.publishProject(
-                        repoName,
-                        key,
-                        publishData => {
-                            const combined = {
-                                success: publishData.success,
-                                error: publishData.error || null
-                            };
-                            this.afterPublishProject(combined, id, title.value, published);
-                        },
-                        undefined, // projectName already set during /create
-                        undefined, // description already set during /create
-                        undefined, // tags already set during /create
-                        thumbnailVal // canonical thumbnail = canvas state right now
-                    );
-                });
+                        Planet.ServerInterface.publishProject(
+                            repoName,
+                            key,
+                            publishData => {
+                                const combined = {
+                                    success: publishData.success,
+                                    error: publishData.error || null
+                                };
+                                this.afterPublishProject(combined, id, title.value, published);
+                            },
+                            undefined, // projectName already set during /create
+                            undefined, // description already set during /create
+                            undefined, // tags already set during /create
+                            thumbnailVal // canonical thumbnail = canvas state right now
+                        );
+                    },
+                    false
+                );
             }
         }
     }

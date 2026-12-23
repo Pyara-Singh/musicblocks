@@ -542,9 +542,17 @@ class OfflineCommitManager {
     }
 
     async syncPending(projectId, repoName, hashedKey) {
-        return this._queueProjectOperation(projectId, () =>
-            this._syncPending(projectId, repoName, hashedKey)
-        );
+        const project = this.storage.data?.Projects?.[projectId];
+        const binding = project?.GitRepoData;
+        return this._queueProjectOperation(projectId, () => {
+            if (
+                this.storage.data?.Projects?.[projectId] !== project ||
+                project?.GitRepoData !== binding
+            ) {
+                return { success: false, synced: 0, error: "project_changed" };
+            }
+            return this._syncPending(projectId, repoName, hashedKey);
+        });
     }
 
     async _syncPending(projectId, repoName, hashedKey) {

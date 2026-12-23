@@ -392,7 +392,14 @@ describe("ServerInterface - Git Endpoints & Integration", () => {
             const callback = jest.fn();
             await server.commitProject("p1", "repo", "key", [], "save", callback);
             expect(edit).not.toHaveBeenCalled();
-            expect(mockOfflineManager.saveDraft).toHaveBeenCalledWith("p1", [], "save", 42, false);
+            expect(mockOfflineManager.saveDraft).toHaveBeenCalledWith(
+                "p1",
+                [],
+                "save",
+                42,
+                false,
+                "repo"
+            );
         });
 
         test("preserves uncertainty when a bounded online edit falls back offline", async () => {
@@ -588,7 +595,8 @@ describe("ServerInterface - Git Endpoints & Integration", () => {
                 { blocks: [4] },
                 "Offline snapshot",
                 42,
-                false
+                false,
+                "test-org/my-song"
             );
         });
     });

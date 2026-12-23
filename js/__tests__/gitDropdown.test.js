@@ -108,7 +108,8 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
                         }, 5);
                     } else if (
                         msg.type === "MB_OFFLINE_COMMIT" ||
-                        msg.type === "MB_OFFLINE_COMMIT_HELD"
+                        msg.type === "MB_OFFLINE_COMMIT_HELD" ||
+                        msg.type === "MB_ONLINE_COMMIT"
                     ) {
                         setTimeout(() => {
                             window.dispatchEvent(
@@ -829,7 +830,11 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
                     manager._saveSequence = 0;
                     manager._monitor = { isOnline: true };
                     manager.storage = {
-                        data: { Projects: { p1: { commitDrafts: [] } } },
+                        data: {
+                            Projects: {
+                                p1: { commitDrafts: [], GitRepoData: { repoName: "repo" } }
+                            }
+                        },
                         save: jest.fn().mockResolvedValue(),
                         updateDraftStatus: jest.fn().mockResolvedValue()
                     };
@@ -1237,14 +1242,16 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
             expect(localStorage.getItem("mbGitLastSavedHash:p1")).toBeTruthy();
         });
 
-        test("saves locally without dispatching a PUT before Planet is ready", async () => {
+        test("hands online saves to Planet when its manager is unavailable directly", async () => {
             jest.spyOn(gitDropdown, "_isOffline").mockReturnValue(false);
             const saved = await gitDropdown._doCommit("my-repo", "my-key", "Startup");
 
             expect(mockIframe.contentWindow.postMessage).toHaveBeenCalledWith(
                 expect.objectContaining({
-                    type: "MB_OFFLINE_COMMIT",
-                    commitMessage: "Startup"
+                    type: "MB_ONLINE_COMMIT",
+                    commitMessage: "Startup",
+                    repoName: "my-repo",
+                    thumbnail: "data:image/png;base64,abc"
                 }),
                 "*"
             );

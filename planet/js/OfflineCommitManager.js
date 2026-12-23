@@ -454,7 +454,8 @@ class OfflineCommitManager {
         data,
         message,
         order = this.reserveSave(),
-        reconcileBeforeRetry = false
+        reconcileBeforeRetry = false,
+        repoName
     ) {
         const draft = {
             id: this._uuid(),
@@ -465,6 +466,7 @@ class OfflineCommitManager {
             sha: null
         };
         if (reconcileBeforeRetry) draft.reconcileBeforeRetry = true;
+        if (repoName) draft.repoName = repoName;
 
         this._draftOrders.set(draft.id, order);
         let saved;
@@ -880,6 +882,13 @@ class OfflineCommitManager {
 
             if (!drafts.length) return { success: true, synced: 0 };
             for (const draft of drafts) {
+                if (draft.repoName && draft.repoName !== repo) {
+                    return {
+                        success: false,
+                        synced: syncedCount,
+                        error: "DRAFT_REPOSITORY_CHANGED"
+                    };
+                }
                 const replayKey = this._replayKey(projectId, draft);
                 const attempt = localStorage.getItem(replayKey);
                 if (attempt) {
@@ -932,6 +941,20 @@ class OfflineCommitManager {
                             error: "REPLAY_CHANGED"
                         };
                     }
+                }
+                if (
+                    draft.repoName &&
+                    this.storage.data?.Projects?.[projectId]?.GitRepoData?.repoName !== repo
+                ) {
+                    if (!reconcile) {
+                        delete draft.reconcileBeforeRetry;
+                        await this._persistOutcome(projectId, draft, "retry");
+                    }
+                    return {
+                        success: false,
+                        synced: syncedCount,
+                        error: "DRAFT_REPOSITORY_CHANGED"
+                    };
                 }
                 const result = await new Promise((resolve, reject) => {
                     if (reconcile) {

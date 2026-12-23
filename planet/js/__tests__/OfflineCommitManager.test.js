@@ -581,6 +581,7 @@ describe("OfflineCommitManager", () => {
     test.each([true, false])(
         "intent failure keeps the queue until fallback completes: stored=%s",
         async stored => {
+            storage.data.Projects.p1.GitRepoData.repoName = "repo";
             await new Promise(resolve => setTimeout(resolve, 0));
             const api = Object.create(ServerInterface.prototype);
             api.offlineManager = manager;
@@ -814,6 +815,16 @@ describe("OfflineCommitManager", () => {
     });
 
     describe("Syncing Pending Commits", () => {
+        test("keeps an offline snapshot local if its repository has changed", async () => {
+            await manager.saveDraft("p1", "song", "save", 5, false, "original");
+            await expect(manager.syncPending("p1", "replacement", "key")).resolves.toEqual({
+                success: false,
+                synced: 0,
+                error: "DRAFT_REPOSITORY_CHANGED"
+            });
+            expect(server.editProject).not.toHaveBeenCalled();
+            expect(storage.data.Projects.p1.commitDrafts[0].status).toBe("pending");
+        });
         test.each(["unreadable success", "gateway error", "ownership rejection"])(
             "never advances a newer write on an unconfirmed replay: %s",
             async scenario => {
@@ -1383,6 +1394,7 @@ describe("OfflineCommitManager", () => {
         test.each(["edit", "sync"])(
             "serializes commitProject fallback after a %s failure",
             async failure => {
+                storage.data.Projects.p1.GitRepoData.repoName = "repo";
                 const api = Object.create(ServerInterface.prototype);
                 api.Planet = { ProjectStorage: storage };
                 api.offlineManager = manager;
@@ -1456,6 +1468,7 @@ describe("OfflineCommitManager", () => {
         test.each([false, true])(
             "a rejected fallback releases the queue after insertion: %s",
             async inserted => {
+                storage.data.Projects.p1.GitRepoData.repoName = "repo";
                 const api = Object.create(ServerInterface.prototype);
                 api.Planet = { ProjectStorage: storage };
                 api.offlineManager = manager;

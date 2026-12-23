@@ -816,7 +816,7 @@ class GitDropdownUI {
         const server = projectId ? offlineManager?.server : undefined;
         const thumbnail = this._getThumbnail();
 
-        const saveOffline = (uncertain = false) =>
+        const saveOffline = (uncertain = false, onlineBridge = false) =>
             this._saveOfflineDraft(
                 repoName,
                 hashedKey,
@@ -826,11 +826,12 @@ class GitDropdownUI {
                 savedHash,
                 saveOrder,
                 uncertain,
-                server
+                server,
+                ...(onlineBridge ? [true, thumbnail] : [])
             );
 
         // Only Planet can persist a save intent and serialize uploads for this project.
-        if (!server) return saveOffline();
+        if (!server) return saveOffline(false, !this._isOffline());
 
         if (this._isOffline()) {
             // Reserve a queue slot before reconnect can start another save.
@@ -1007,9 +1008,14 @@ class GitDropdownUI {
         savedHash,
         saveOrder,
         reconcileBeforeRetry = false,
-        server
+        server,
+        onlineBridge = false,
+        thumbnail
     ) {
-        this._showToast(_("Saving offline draft…"), "info");
+        this._showToast(
+            onlineBridge ? _("Saving this moment…") : _("Saving offline draft…"),
+            "info"
+        );
 
         const planetIframe = document.getElementById("planet-iframe");
         if (!server && (!planetIframe || !planetIframe.contentWindow)) {
@@ -1034,12 +1040,20 @@ class GitDropdownUI {
                       )
                   ).catch(reject);
               })
-            : this._waitForMessage("MB_OFFLINE_COMMIT_RESULT", 10_000, requestId);
+            : this._waitForMessage(
+                  "MB_OFFLINE_COMMIT_RESULT",
+                  onlineBridge ? this.RequestTimeout * 7 : 10_000,
+                  requestId
+              );
         if (!server)
             planetIframe.contentWindow.postMessage(
                 {
                     // Older Planet frames ignore the hold flag on the legacy message.
-                    type: reconcileBeforeRetry ? "MB_OFFLINE_COMMIT_HELD" : "MB_OFFLINE_COMMIT",
+                    type: onlineBridge
+                        ? "MB_ONLINE_COMMIT"
+                        : reconcileBeforeRetry
+                          ? "MB_OFFLINE_COMMIT_HELD"
+                          : "MB_OFFLINE_COMMIT",
                     requestId,
                     // Pass the project ID so Planet.js can find the right project in IndexedDB.
                     // This covers the case where the project was created online and the iframe
@@ -1049,7 +1063,8 @@ class GitDropdownUI {
                     hashedKey,
                     projectData,
                     commitMessage,
-                    saveOrder
+                    saveOrder,
+                    ...(onlineBridge ? { thumbnail } : {})
                 },
                 "*"
             );
@@ -1058,10 +1073,36 @@ class GitDropdownUI {
             const result = await reply;
             if (result.success) {
                 this._acknowledgeSave(projectId, savedHash, saveOrder);
+                if (onlineBridge && !result.offline) {
+                    try {
+                        gitStorage.removeItem(this._projectKey("mbGitCurrentSha", projectId));
+                        gitStorage.removeItem(this._projectKey("mbGitCurrentDraftId", projectId));
+                    } catch (error) {
+                        if (typeof ErrorHandler !== "undefined")
+                            ErrorHandler.recoverable(error, { operation: "gitClearSavedRevision" });
+                    }
+                    if (result.cleanupPending) {
+                        this._showToast(
+                            _(
+                                "Saved online. Local sync status could not be saved. Keep this tab open and try saving again."
+                            ),
+                            "info"
+                        );
+                    } else this._showToast(_("Moment saved!") + " ✔", "success");
+                    this._prefetchCommits();
+                    return true;
+                }
                 this._showDraftStatus(
-                    reconcileBeforeRetry || server?.offlineManager?.hasUnconfirmedWrite?.(projectId)
+                    result.uncertain ||
+                        reconcileBeforeRetry ||
+                        server?.offlineManager?.hasUnconfirmedWrite?.(projectId)
                 );
                 return true;
+            } else if (result.error === "SAVE_REPOSITORY_CHANGED") {
+                this._showToast(
+                    _("The project's repository changed. Reopen the project before saving."),
+                    "error"
+                );
             } else if (result.error === "OFFLINE_DRAFT_CAP_REACHED") {
                 this._showToast(
                     _("You've reached 5 offline saves. Connect to the internet to sync first."),

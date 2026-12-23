@@ -859,6 +859,44 @@ describe("Planet", () => {
             expect(planet.initPlanets).toHaveBeenCalledWith("manifest-data");
         });
 
+        it.each([true, false])(
+            "accepts an online handoff only for the selected repository (%s)",
+            async matches => {
+                const listener = jest.spyOn(window, "addEventListener");
+                mockProjectStorage.data = {
+                    Projects: {
+                        project: { GitRepoData: { repoName: matches ? "chosen" : "replacement" } }
+                    }
+                };
+                mockServerInterface.commitProject = jest.fn(
+                    (id, repo, key, data, message, callback) => callback({ success: true })
+                );
+                await planet.init();
+                const onMessage = listener.mock.calls.find(call => call[0] === "message")[1];
+                listener.mockRestore();
+                const source = { postMessage: jest.fn() };
+                await onMessage({
+                    origin: window.location.origin,
+                    source,
+                    data: {
+                        type: "MB_ONLINE_COMMIT",
+                        projectId: "project",
+                        repoName: "chosen",
+                        requestId: "online"
+                    }
+                });
+                if (matches) {
+                    expect(mockServerInterface.commitProject.mock.calls[0][6]).toBe(false);
+                } else {
+                    expect(mockServerInterface.commitProject).not.toHaveBeenCalled();
+                }
+                expect(source.postMessage).toHaveBeenCalledWith(
+                    expect.objectContaining({ requestId: "online", success: matches }),
+                    window.location.origin
+                );
+            }
+        );
+
         it.each([
             ["success", false],
             ["success", true],

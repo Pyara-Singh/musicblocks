@@ -980,11 +980,19 @@ class ServerInterface {
      * @param {Function} callback
      * @param {boolean} [withTimeout=false] Bound queued offline replay requests.
      */
-    async editProject(repoName, key, projectData, commitMessage, callback, withTimeout = false) {
+    async editProject(
+        repoName,
+        key,
+        projectData,
+        commitMessage,
+        callback,
+        withTimeout = false,
+        thumbnail
+    ) {
         try {
             const response = await this._post(
                 "/edit",
-                { repoName, key, projectData, commitMessage },
+                { repoName, key, projectData, commitMessage, ...(thumbnail ? { thumbnail } : {}) },
                 "PUT",
                 withTimeout
             );
@@ -1251,9 +1259,11 @@ class ServerInterface {
         callback,
         forceOffline = false,
         saveOrder = this.offlineManager?.reserveSave?.(),
-        reconcileBeforeRetry = false
+        reconcileBeforeRetry = false,
+        bridgeSave
     ) {
         const offline = forceOffline || !this.offlineManager?.isOnline;
+        const thumbnail = bridgeSave?.thumbnail;
 
         if (!offline) {
             // ── Online path ──────────────────────────────────────────────
@@ -1281,6 +1291,11 @@ class ServerInterface {
                     });
                 const save = async () => {
                     if (!this.offlineManager.isOnline) return fallback();
+                    const destinationMatches = () =>
+                        !bridgeSave ||
+                        this.Planet?.ProjectStorage?.data?.Projects?.[projectId]?.GitRepoData
+                            ?.repoName === repoName;
+                    if (!destinationMatches()) return fallback();
                     let result;
                     try {
                         result = await this.offlineManager.dispatchOnline(
@@ -1288,8 +1303,9 @@ class ServerInterface {
                             projectData,
                             commitMessage,
                             saveOrder,
-                            () =>
-                                new Promise((resolve, reject) => {
+                            () => {
+                                if (!destinationMatches()) return { skipped: true };
+                                return new Promise((resolve, reject) => {
                                     Promise.resolve(
                                         this.editProject(
                                             repoName,
@@ -1297,10 +1313,12 @@ class ServerInterface {
                                             projectData,
                                             commitMessage,
                                             resolve,
-                                            true
+                                            true,
+                                            ...(thumbnail ? [thumbnail] : [])
                                         )
                                     ).catch(reject);
-                                })
+                                });
+                            }
                         );
                     } catch (_) {
                         // Intent persistence failed before dispatch. Store the fallback
@@ -1377,11 +1395,16 @@ class ServerInterface {
             projectData,
             commitMessage,
             saveOrder,
-            reconcileBeforeRetry
+            reconcileBeforeRetry,
+            hashedKey ? repoName : undefined
         );
 
         if (result.saved) {
-            callback({ success: true, offline: true });
+            callback({
+                success: true,
+                offline: true,
+                ...(reconcileBeforeRetry ? { uncertain: true } : {})
+            });
         } else if (result.reason === "cap") {
             callback({
                 success: false,

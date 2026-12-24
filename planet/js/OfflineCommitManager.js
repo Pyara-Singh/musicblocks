@@ -668,6 +668,9 @@ class OfflineCommitManager {
                 .sort((a, b) => a.timestamp - b.timestamp); // oldest first
 
             for (const draft of drafts) {
+                if (draft.replayUnconfirmed) {
+                    return { success: false, synced: syncedCount, error: "EDIT_UNCONFIRMED" };
+                }
                 if (
                     this.storage.data?.Projects?.[projectId] !== project ||
                     project.GitRepoData?.repoName !== gitData?.repoName ||
@@ -677,9 +680,13 @@ class OfflineCommitManager {
                     return { success: false, synced: syncedCount, error: "project_changed" };
                 }
                 const result = await new Promise(resolve => {
-                    this.server.editProject(repo, key, draft.data, draft.message, resolve);
+                    this.server.editProject(repo, key, draft.data, draft.message, resolve, true);
                 });
 
+                if (result?.error === "EDIT_UNCONFIRMED") {
+                    draft.replayUnconfirmed = true;
+                    await this.storage.save();
+                }
                 if (!result || !result.success) {
                     console.warn(
                         `[OfflineCommitManager] Sync failed on draft ${draft.id}:`,

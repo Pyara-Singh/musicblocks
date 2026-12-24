@@ -276,9 +276,14 @@ class ServerInterface {
                 const text = await res.text().catch(() => "");
                 console.warn(`[ServerInterface] ${method} ${path} → HTTP ${res.status}`, text);
                 try {
-                    return JSON.parse(text);
+                    const data = JSON.parse(text);
+                    return unconfirmedResult?.error === "EDIT_UNCONFIRMED"
+                        ? { error: data?.error || data?.message || `HTTP_${res.status}` }
+                        : data;
                 } catch (_) {
-                    return null;
+                    return unconfirmedResult?.error === "EDIT_UNCONFIRMED"
+                        ? { error: `HTTP_${res.status}` }
+                        : null;
                 }
             }
             return await res.json();
@@ -935,16 +940,24 @@ class ServerInterface {
      * @param {string}   commitMessage
      * @param {Function} callback
      */
-    async editProject(repoName, key, projectData, commitMessage, callback) {
+    async editProject(repoName, key, projectData, commitMessage, callback, replay = false) {
         try {
             const response = await this._post(
                 "/edit",
                 { repoName, key, projectData, commitMessage },
-                "PUT"
+                "PUT",
+                ...(replay ? [true, { error: "EDIT_UNCONFIRMED" }] : [])
             );
 
-            if (!response || response.error) {
-                callback({ success: false, error: response?.error || "EDIT_FAILED" });
+            if (
+                !response ||
+                response.error ||
+                (replay && response.message !== "Project updated successfully")
+            ) {
+                callback({
+                    success: false,
+                    error: response?.error || (replay ? "EDIT_UNCONFIRMED" : "EDIT_FAILED")
+                });
                 return;
             }
 

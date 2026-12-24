@@ -555,6 +555,23 @@ describe("OfflineCommitManager", () => {
             expect(storage.data.Projects.p1.commitDrafts[0].data).toBe("newer");
         });
 
+        test("does not resend an edit when the replay response is unconfirmed", async () => {
+            await manager.saveDraft("p1", "first", "save");
+            server.editProject.mockImplementationOnce((repo, key, data, message, callback) =>
+                callback({ success: false, error: "EDIT_UNCONFIRMED" })
+            );
+
+            await expect(manager.syncPending("p1")).resolves.toMatchObject({
+                error: "EDIT_UNCONFIRMED"
+            });
+            expect(storage.data.Projects.p1.commitDrafts[0].replayUnconfirmed).toBe(true);
+            expect(storage.save).toHaveBeenCalled();
+            await expect(manager.syncPending("p1")).resolves.toMatchObject({
+                error: "EDIT_UNCONFIRMED"
+            });
+            expect(server.editProject).toHaveBeenCalledTimes(1);
+        });
+
         test("stops submitting the remaining batch after the project is deleted", async () => {
             await manager.saveDraft("p1", "first", "older");
             await manager.saveDraft("p1", "second", "newer");

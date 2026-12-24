@@ -1028,7 +1028,8 @@ describe("Logo step", () => {
             {
                 blk: 12,
                 isflow: 1,
-                receivedArg: "test-arg"
+                receivedArg: "test-arg",
+                execute: expect.any(Function)
             }
         ]);
     });
@@ -5337,25 +5338,59 @@ describe("Logo clearTurtleRun", () => {
         }
     });
 
-    test.each(["timer", "step"])(
-        "holds independent %s work that arrives during a deferred handler",
-        scheduler => {
-            jest.useFakeTimers();
-            try {
-                if (scheduler === "step") logo.turtleDelay = TURTLESTEP;
-                turtle0.waitTime = 20;
-                const work = { blk: 4, flow: false, arg: null, independent: true };
-                logo.runFromBlock(logo, 0, 4, false, null, work);
-                turtle0._inputHandlerContext = { queue: [] };
-                if (scheduler === "step") logo.step();
-                else jest.advanceTimersByTime(20);
-                expect(logo.runFromBlockNow).not.toHaveBeenCalled();
-                expect(turtle0._inputWork).toContain(work);
-            } finally {
-                jest.useRealTimers();
-            }
+    test.each([
+        ["timer", true],
+        ["step", true],
+        ["timer", false],
+        ["step", false]
+    ])("holds %s work during a deferred handler (independent: %s)", (scheduler, independent) => {
+        jest.useFakeTimers();
+        try {
+            if (scheduler === "step") logo.turtleDelay = TURTLESTEP;
+            turtle0.waitTime = 20;
+            const work = { blk: 4, flow: false, arg: null };
+            if (independent) work.independent = true;
+            logo.runFromBlock(logo, 0, 4, false, null, independent ? work : false);
+            turtle0._inputHandlerContext = { queue: [] };
+            if (scheduler === "step") logo.step();
+            else jest.advanceTimersByTime(20);
+            expect(logo.runFromBlockNow).not.toHaveBeenCalled();
+            expect(turtle0._inputWork).toContainEqual(work);
+        } finally {
+            jest.useRealTimers();
         }
-    );
+    });
+
+    test("runs a deferred Listen handler before a recursive action unwinds", () => {
+        jest.useFakeTimers();
+        try {
+            logo.runFromBlockNow = Logo.prototype.runFromBlockNow.bind(logo);
+            const executed = [];
+            const recursive = { ...makeFlowBlock("do"), connections: [null, null, null] };
+            let calls = 0;
+            recursive.protoblock.flow = () => {
+                executed.push("call");
+                return ++calls < 3 ? [0, 1] : [null, 0];
+            };
+            const handler = makeFlowBlock("handler");
+            handler.protoblock.flow = () => {
+                executed.push("event");
+            };
+            logo.blockList = [recursive, handler];
+            turtle0._inputRequest = {
+                runGeneration: turtle0.runGeneration,
+                continuation: { blk: 0, flow: false, arg: null }
+            };
+            turtle0._inputWork = [
+                { blk: 1, flow: false, arg: null, independent: true, fromEvent: true }
+            ];
+            logo.clearTurtleRun(0);
+            jest.runAllTimers();
+            expect(executed).toEqual(["call", "event", "call", "call"]);
+        } finally {
+            jest.useRealTimers();
+        }
+    });
 
     test("Stop mouse discards event work between an answer and its next callback", () => {
         turtle0._inputWork = [{ blk: 4, flow: false, arg: null }];

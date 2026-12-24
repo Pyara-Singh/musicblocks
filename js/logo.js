@@ -1745,6 +1745,7 @@ class Logo {
                 if (work) {
                     tur._inputResumeToken = {};
                     work.resumeToken = tur._inputResumeToken;
+                    work.handlerContext = tur._inputHandlerContext;
                     this.runFromBlock(this, turtle, work.blk, work.flow, work.arg, work);
                 } else {
                     this._finishTurtle(this, turtle, 0, true);
@@ -2614,7 +2615,13 @@ class Logo {
             }
         }
 
-        this.inPitchDrumMatrix = false;
+        if (
+            targetTurtle === null ||
+            this.pitchDrumCollectionTurtle === undefined ||
+            this.pitchDrumCollectionTurtle === Number(targetTurtle)
+        ) {
+            this.inPitchDrumMatrix = false;
+        }
         this.inMatrix = false;
         this.inLegoWidget = false;
         this.inMusicKeyboard = false;
@@ -2624,7 +2631,13 @@ class Logo {
         this.inPitchSlider = false;
         this.inPitchStaircase = false;
         this.inReflectionMatrix = false;
-        this.inOscilloscope = false;
+        if (
+            targetTurtle === null ||
+            this.oscilloscopeCollectionTurtle === undefined ||
+            this.oscilloscopeCollectionTurtle === Number(targetTurtle)
+        ) {
+            this.inOscilloscope = false;
+        }
         this.inArpeggio = false;
         this.arpeggioTurtle = null;
         this.inRhythmRuler = false;
@@ -3063,11 +3076,7 @@ class Logo {
         if (logo._holdInputWork(tur, work)) return;
         const execute = () => {
             if (logo._holdInputWork(tur, work)) return;
-            if (
-                work.independent &&
-                tur._inputHandlerContext &&
-                work.handlerContext !== tur._inputHandlerContext
-            ) {
+            if (tur._inputHandlerContext && work.handlerContext !== tur._inputHandlerContext) {
                 (tur._inputWork ??= []).push(work);
                 return;
             }
@@ -3101,7 +3110,7 @@ class Logo {
                     logo.stepQueue[turtle] = [];
                 }
                 const item = Logo._obtainStepItem(blk, isflow, receivedArg);
-                if (work.independent || work.resumeToken || work.resetClock) item.execute = execute;
+                item.execute = execute;
                 logo.stepQueue[turtle].push(item);
             } else if (
                 logo.turtleDelay === 0 &&
@@ -3690,7 +3699,7 @@ class Logo {
 
                 if (
                     logo._holdInputWork(tur, { blk: nextBlock, flow: isflow, arg: passArg }) ||
-                    (tur.loopFrames?.length > 0 &&
+                    ((tur.loopFrames?.length > 0 || tur._inputWork?.[0]?.fromEvent) &&
                         logo._runInputHandler(turtle, {
                             blk: nextBlock,
                             flow: isflow,
@@ -3745,7 +3754,16 @@ class Logo {
                         continue;
                     }
                 } else {
-                    logo.runFromBlock(logo, turtle, nextBlock, isflow, passArg);
+                    if (tur._inputHandlerContext) {
+                        logo.runFromBlock(logo, turtle, nextBlock, isflow, passArg, {
+                            blk: nextBlock,
+                            flow: isflow,
+                            arg: passArg,
+                            handlerContext: tur._inputHandlerContext
+                        });
+                    } else {
+                        logo.runFromBlock(logo, turtle, nextBlock, isflow, passArg);
+                    }
                     if (profilingEnabled) {
                         Logo._recordBlockTiming(logo, blk, profilingStart);
                         tracker.exitBlock();

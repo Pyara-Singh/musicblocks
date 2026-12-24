@@ -1076,6 +1076,7 @@ function setupActionBlocks(activity) {
                             flow: false,
                             arg: receivedArg,
                             independent: true,
+                            fromEvent: true,
                             resetClock:
                                 !tur.running ||
                                 (waitingForInput && !request.continuation) ||

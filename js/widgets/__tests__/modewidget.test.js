@@ -364,11 +364,11 @@ describe("ModeWidget", () => {
     });
 
     test("initializes and syncs blocks using the originating key signature", () => {
-        const key = { name: "notename", value: "D", text: { text: "D" }, updateCache: jest.fn() };
+        const key = { name: "notename", value: "C", text: { text: "C" }, updateCache: jest.fn() };
         const mode = {
             name: "modename",
-            value: "minor",
-            text: { text: "minor" },
+            value: "major",
+            text: { text: "major" },
             updateCache: jest.fn(),
             connections: [2]
         };

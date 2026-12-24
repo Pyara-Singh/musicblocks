@@ -941,6 +941,7 @@ function setupWidgetBlocks(activity) {
         flow(args, logo, turtle, blk) {
             logo.oscilloscopeTurtles = [];
             logo.inOscilloscope = true;
+            logo.oscilloscopeCollectionTurtle = Number(turtle);
             const owner = _claimWidgetCollection(logo, "Oscilloscope");
 
             const listenerName = "_oscilloscope_" + turtle + "_" + blk;
@@ -1053,6 +1054,7 @@ function setupWidgetBlocks(activity) {
                 // Re-show an already-open widget instead of building a second
                 // instance (duplicate toolbar buttons, overwritten handlers).
                 if (logo.modeWidget && logo.modeWidget !== "loading") {
+                    logo.modeWidget.setKeySignature(originalKeySignature);
                     logo.modeWidget.widgetWindow.show();
                     resetFlag();
                     return;
@@ -1432,6 +1434,7 @@ function setupWidgetBlocks(activity) {
             if (interruption) return interruption;
 
             logo.inPitchDrumMatrix = true;
+            logo.pitchDrumCollectionTurtle = Number(turtle);
             const owner = _claimWidgetCollection(logo, "pitchDrumMatrix");
             logo.pitchDrumMatrix.blockNo = blk;
             logo.pitchDrumMatrix.rowLabels = [];

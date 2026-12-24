@@ -970,6 +970,10 @@ class ModeWidget {
 
     setWorkspaceBinding(modeBlock, keySignature) {
         this._modeBlock = modeBlock;
+        this.setKeySignature(keySignature);
+    }
+
+    setKeySignature(keySignature) {
         this._keySignature = keySignature;
         const key = this._getKeySignature();
         this._pitch = Array.isArray(key) ? key[0] : String(key).split(" ")[0];

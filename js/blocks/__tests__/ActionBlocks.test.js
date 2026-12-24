@@ -1037,6 +1037,7 @@ describe("ActionBlocks", () => {
                     flow: false,
                     arg: [7],
                     independent: true,
+                    fromEvent: true,
                     resetClock: true
                 }
             ]);
@@ -1052,6 +1053,7 @@ describe("ActionBlocks", () => {
                     flow: false,
                     arg: [7],
                     independent: true,
+                    fromEvent: true,
                     resetClock: true
                 }
             ]);

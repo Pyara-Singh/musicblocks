@@ -742,6 +742,7 @@ describe("setupWidgetBlocks", () => {
             const second = logo.setTurtleListener.mock.calls[1][2];
             first();
             expect(logo.chordBuilderWidget).not.toBe("loading");
+            expect(global.ChordBuilderWidget).not.toHaveBeenCalled();
             second();
             expect(global.ChordBuilderWidget).toHaveBeenCalledTimes(1);
             expect(logo.chordBuilderWidget).not.toBe("loading");
@@ -1206,6 +1207,7 @@ describe("setupWidgetBlocks", () => {
             it("keeps the editor bound to its original mode when reopening it", () => {
                 logo.modeWidget = {
                     setWorkspaceBinding: jest.fn(),
+                    setKeySignature: jest.fn(),
                     widgetWindow: { show: jest.fn() }
                 };
                 activity.turtles.ithTurtle(1).singer.keySignature = "E minor";
@@ -1213,6 +1215,7 @@ describe("setupWidgetBlocks", () => {
                 logo.modeWidgetCollection.block = 6;
                 logo.setTurtleListener.mock.calls[0][2]();
                 expect(logo.modeWidget.setWorkspaceBinding).not.toHaveBeenCalled();
+                expect(logo.modeWidget.setKeySignature).toHaveBeenCalledWith("E minor");
                 expect(logo.modeWidget.widgetWindow.show).toHaveBeenCalled();
                 expect(loads).toHaveLength(0);
             });

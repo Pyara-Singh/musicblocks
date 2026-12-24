@@ -423,6 +423,7 @@ class Publisher {
                 // Also pass the current title, description, and tags so SQLite
                 // is updated to what the student chose before publishing.
                 published.repoName = existingRepoName;
+                Planet.ServerInterface.saveKey(existingRepoName, existingKey);
 
                 const descriptionVal = document.getElementById("publish-description").value || "";
                 const tagsVal = this.getTags();

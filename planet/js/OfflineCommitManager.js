@@ -552,12 +552,50 @@ class OfflineCommitManager {
     }
 
     async commitAfterPending(projectId, repoName, key, commit, saveOffline) {
+        const captures = (this._saveCaptures ??= new Map());
+        let capture = captures.get(projectId);
+        if (!capture) {
+            capture = { next: 0, latestOffline: 0, pending: new Set(), active: 0 };
+            captures.set(projectId, capture);
+        }
+        const order = ++capture.next;
+        capture.active++;
+        try {
+            return await this._commitCaptured(
+                projectId,
+                repoName,
+                key,
+                commit,
+                saveOffline,
+                capture,
+                order
+            );
+        } finally {
+            if (--capture.active === 0) captures.delete(projectId);
+        }
+    }
+
+    async _commitCaptured(projectId, repoName, key, commit, saveOffline, capture, order) {
         if (!this.isOnline || navigator.onLine === false) {
             const binding = this.storage.data?.Projects?.[projectId]?.GitRepoData;
             if (key && binding?.repoName && binding.repoName !== repoName) return false;
-            return saveOffline();
+            const write = Promise.resolve(saveOffline()).then(saved => {
+                if (saved) capture.latestOffline = Math.max(capture.latestOffline, order);
+                return saved;
+            });
+            capture.pending.add(write);
+            try {
+                return await write;
+            } finally {
+                capture.pending.delete(write);
+            }
         }
         return this._queueProjectOperation(projectId, async () => {
+            const superseded = async () => {
+                while (capture.pending.size > 0) await Promise.allSettled(capture.pending);
+                return capture.latestOffline > order;
+            };
+            if (await superseded()) return { error: "SAVE_SUPERSEDED" };
             const project = this.storage.data?.Projects?.[projectId];
             if (!project) return saveOffline();
             const binding = project.GitRepoData;
@@ -573,6 +611,7 @@ class OfflineCommitManager {
                 project.GitRepoData?.hashedKey === binding?.hashedKey;
             while (isCurrent() && project.commitDrafts?.some(draft => draft.status === "pending")) {
                 const result = await this._syncPending(projectId, repo, hashedKey);
+                if (await superseded()) return { error: "SAVE_SUPERSEDED" };
                 if (!result.success || !this.isOnline) return saveOffline();
             }
             if (!isCurrent()) return false;

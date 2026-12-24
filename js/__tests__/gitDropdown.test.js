@@ -748,6 +748,26 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
             expect(localStorage.getItem("mbGitCurrentSha")).toBe("target-sha-123");
         });
 
+        test("_restoreCommit leaves the new project alone if the open project changes during fetch", async () => {
+            jest.spyOn(gitDropdown, "_getProjectGitData").mockReturnValue({ projectId: "first" });
+            let finish;
+            global.fetch.mockImplementationOnce(
+                () =>
+                    new Promise(resolve => {
+                        finish = resolve;
+                    })
+            );
+            const restoring = gitDropdown._restoreCommit("target-sha", "Moment");
+            gitDropdown._getProjectGitData.mockReturnValue({ projectId: "second" });
+            finish({
+                ok: true,
+                json: async () => [[0, "start", 0, 0, [null, null]]]
+            });
+            await restoring;
+            expect(mockActivity.sendAllToTrash).not.toHaveBeenCalled();
+            expect(mockActivity.blocks.loadNewBlocks).not.toHaveBeenCalled();
+        });
+
         test("_restoreCommit loads project blocks from a JSON string", async () => {
             const projectData = [[0, "start", 0, 0, [null, null]]];
 

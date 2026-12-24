@@ -534,6 +534,27 @@ describe("OfflineCommitManager", () => {
             }
         });
 
+        test("does not upload an older queued snapshot after a newer offline save", async () => {
+            const { repoName, hashedKey } = storage.data.Projects.p1.GitRepoData;
+            let release;
+            const gate = new Promise(resolve => {
+                release = resolve;
+            });
+            const replay = manager._queueProjectOperation("p1", () => gate);
+            const commit = jest.fn();
+            const first = manager.commitAfterPending("p1", repoName, hashedKey, commit, jest.fn());
+            const connected = jest.spyOn(manager, "isOnline", "get").mockReturnValue(false);
+            await manager.commitAfterPending("p1", repoName, hashedKey, commit, () =>
+                manager.saveDraft("p1", "newer", "offline")
+            );
+            connected.mockReturnValue(true);
+            release();
+            await replay;
+            await expect(first).resolves.toEqual({ error: "SAVE_SUPERSEDED" });
+            expect(commit).not.toHaveBeenCalled();
+            expect(storage.data.Projects.p1.commitDrafts[0].data).toBe("newer");
+        });
+
         test("stops submitting the remaining batch after the project is deleted", async () => {
             await manager.saveDraft("p1", "first", "older");
             await manager.saveDraft("p1", "second", "newer");

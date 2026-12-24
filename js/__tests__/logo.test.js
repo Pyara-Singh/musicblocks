@@ -2894,6 +2894,8 @@ describe("Logo runLogoCommands", () => {
                 () => turtle0.running || turtle1.running
             );
             logo._cleanupAfterCompletion = jest.fn();
+            logo.cameraID = 42;
+            logo.deps.utils.doStopVideoCam = jest.fn();
             turtle0.running = turtle1.running = true;
             const terminalInput = makeFlowBlock("input");
             terminalInput.protoblock.flow.mockImplementation(() => {
@@ -2905,10 +2907,12 @@ describe("Logo runLogoCommands", () => {
             logo.blockList = [terminalInput, makeFlowBlock()];
 
             logo.runFromBlockNow(logo, 0, 0, 0, null);
+            expect(logo.deps.utils.doStopVideoCam).not.toHaveBeenCalled();
             logo.runFromBlockNow(logo, 1, 1, 0, null);
             jest.advanceTimersByTime(2000);
             expect(mockActivity.onStopTurtle).not.toHaveBeenCalled();
             expect(logo._cleanupAfterCompletion).not.toHaveBeenCalled();
+            expect(logo.deps.utils.doStopVideoCam).toHaveBeenCalledWith(42, logo.setCameraID);
 
             logo.clearTurtleRun(0);
             jest.runAllTimers();

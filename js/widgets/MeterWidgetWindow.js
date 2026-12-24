@@ -215,7 +215,11 @@ class MeterWidgetWindow {
 
         this._writeMeterBlock(meter, Number(el.value), Number(el2.value));
 
-        this.activity.logo.runLogoCommands(this._widgetBlock);
+        if (this._turtle) {
+            this.activity.logo.runLogoCommands(this._widgetBlock, undefined, this._turtle);
+        } else {
+            this.activity.logo.runLogoCommands(this._widgetBlock);
+        }
     }
 }
 

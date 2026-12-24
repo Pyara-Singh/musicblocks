@@ -198,8 +198,12 @@ function setupWidgetBlocks(activity) {
             run: logo.runGeneration,
             turtle,
             generation: logo.turtles.ithTurtle(turtle).runGeneration,
-            resume: () => logo.runFromBlockNow(logo, turtle, blk, true, receivedArg)
+            resume: () => logo.runFromBlockNow(logo, turtle, blk, true, receivedArg),
+            temperamentGeneration: logo.temperamentGeneration
         });
+        const usesCurrentTuning = request =>
+            widgetKey !== "temperament" ||
+            request.temperamentGeneration === logo.temperamentGeneration;
         if (logo[widgetKey] !== "loading") {
             logo[widgetKey] = "loading";
             _lazyRequire(
@@ -207,19 +211,24 @@ function setupWidgetBlocks(activity) {
                 () => {
                     logo[widgetKey] = initFn();
                     for (const request of _takeWidgetRequests(widgetKey)) {
-                        if (_isCurrentRun(logo, request.run, request.turtle, request.generation))
-                            request.resume();
+                        if (!_isCurrentRun(logo, request.run, request.turtle, request.generation))
+                            continue;
+                        if (usesCurrentTuning(request)) request.resume();
+                        else logo._finishTurtle(logo, request.turtle, 0, true);
                     }
                 },
                 () => {
                     logo[widgetKey] = null;
-                    if (
-                        _takeWidgetRequests(widgetKey).some(request =>
-                            _isCurrentRun(logo, request.run, request.turtle, request.generation)
-                        )
-                    ) {
+                    const current = _takeWidgetRequests(widgetKey).filter(request =>
+                        _isCurrentRun(logo, request.run, request.turtle, request.generation)
+                    );
+                    if (current.some(usesCurrentTuning)) {
                         logo.doStopTurtles();
                         _widgetLoadFailed();
+                    } else {
+                        for (const request of current) {
+                            logo._finishTurtle(logo, request.turtle, 0, true);
+                        }
                     }
                 }
             );

@@ -2411,9 +2411,15 @@ class Logo {
      *     null to discover all start blocks on the canvas automatically.
      * @param {*} env - Initial argument value forwarded to the first block as
      *     `receivedArg` (typically null for top-level runs).
+     * @param {object} [preferredTurtle] - The live turtle that owns a refreshed widget.
      * @returns {void}
      */
-    runLogoCommands(startHere, env) {
+    runLogoCommands(startHere, env, preferredTurtle) {
+        if (
+            preferredTurtle &&
+            (preferredTurtle.inTrash || !this.turtles.turtleList.includes(preferredTurtle))
+        )
+            return;
         // Drop any speech the previous run left queued immediately, including
         // while the optional performance tracker is still loading.
         this._cancelSpeech();
@@ -2430,10 +2436,10 @@ class Logo {
         ) {
             requirejs(
                 ["utils/performanceTracker"],
-                () => this.runLogoCommands(startHere, env),
+                () => this.runLogoCommands(startHere, env, preferredTurtle),
                 () => {
                     this._performanceTrackerLoadFailed = true;
-                    this.runLogoCommands(startHere, env);
+                    this.runLogoCommands(startHere, env, preferredTurtle);
                 }
             );
             return;
@@ -2520,6 +2526,9 @@ class Logo {
             }
             if (["start", "drum"].includes(this.blockList[startHere].name)) {
                 targetTurtle = this.blockList[startHere].value;
+            } else if (preferredTurtle) {
+                const ownerIndex = this.turtles.turtleList.indexOf(preferredTurtle);
+                if (ownerIndex >= 0 && !preferredTurtle.inTrash) targetTurtle = ownerIndex;
             }
         }
         const runTurtles =
@@ -3805,6 +3814,7 @@ class Logo {
             tur._inputRequest.runGeneration === tur.runGeneration &&
             !logo.stopTurtle
         ) {
+            logo._releaseVideoWhileWaitingForInput();
             return;
         }
         if (resumeQueue && tur.queue.length > queueStart && !logo.stopTurtle) {
@@ -3856,6 +3866,8 @@ class Logo {
             logo.turtles.getTurtle(turtle).running = false;
             if (!logo.turtles.running() && queueStart === 0) {
                 logo.onStopTurtle();
+            } else {
+                logo._releaseVideoWhileWaitingForInput();
             }
         } else {
             logo.turtles.getTurtle(turtle).running = false;
@@ -4040,6 +4052,27 @@ class Logo {
         };
 
         logo._timerManager.setTimeout(__checkCompletionState, 100);
+    }
+
+    _releaseVideoWhileWaitingForInput() {
+        if (this.cameraID === null || this.cameraID === undefined) return;
+        const running = this.turtles.turtleList.filter(turtle => turtle.running && !turtle.inTrash);
+        if (
+            running.length > 0 &&
+            running.every(turtle => {
+                const request = turtle._inputRequest;
+                return (
+                    request &&
+                    request.runGeneration === turtle.runGeneration &&
+                    !request.continuation &&
+                    !turtle.queue?.length &&
+                    !turtle._inputWork?.length &&
+                    !turtle._inputHandlerContext?.continuation
+                );
+            })
+        ) {
+            this.deps.utils.doStopVideoCam?.(this.cameraID, this.setCameraID);
+        }
     }
 
     /**

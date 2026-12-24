@@ -1071,6 +1071,17 @@ describe("setupWidgetBlocks", () => {
             expect(logo.runFromBlockNow).toHaveBeenCalledWith(logo, 0, "tempBlk", true, "received");
         });
 
+        it("does not apply the old temperament after another turtle resets shared tuning", () => {
+            logo.temperamentGeneration = 1;
+            logo._finishTurtle = jest.fn();
+            runTemperament("received");
+            logo.temperamentGeneration++;
+            loads[0].done();
+
+            expect(logo.runFromBlockNow).not.toHaveBeenCalled();
+            expect(logo._finishTurtle).toHaveBeenCalledWith(logo, 0, 0, true);
+        });
+
         it("reports a failed load once, stops the run and fetches again on the next try", () => {
             runTemperament("received");
             failLoad(loads[0]);

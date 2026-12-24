@@ -445,6 +445,13 @@ class GitDropdownUI {
     }
 
     async _showCreateFlow() {
+        if (this._getProjectGitData()?.recoveredPendingOperations) {
+            this._showToast(
+                _("Reopen Music Blocks to review and approve syncing recovered changes."),
+                "info"
+            );
+            return;
+        }
         if (this._getRepoName()) {
             await window.MBDialog.alert(
                 _(

@@ -261,6 +261,39 @@ describe("OfflineCommitManager", () => {
     });
 
     describe("Syncing Pending Commits", () => {
+        test("does not send the rest of a batch after its project is deleted", async () => {
+            await manager.saveDraft("p1", "first", "older");
+            await manager.saveDraft("p1", "second", "newer");
+            server.editProject.mockImplementationOnce((repo, key, data, message, callback) => {
+                delete storage.data.Projects.p1;
+                callback({ success: true });
+            });
+
+            await expect(manager.syncPending("p1")).resolves.toMatchObject({
+                success: false,
+                synced: 1,
+                error: "project_changed"
+            });
+            expect(server.editProject).toHaveBeenCalledTimes(1);
+        });
+
+        test("preserves the final acknowledgement when another tab changes storage", async () => {
+            await manager.saveDraft("p1", "first", "save");
+            storage.isCurrentLibrary = jest
+                .fn()
+                .mockResolvedValueOnce(true)
+                .mockResolvedValue(false);
+            server.editProject.mockImplementationOnce((repo, key, data, message, callback) =>
+                callback({ success: true })
+            );
+
+            await expect(manager.syncPending("p1")).resolves.toEqual({
+                success: true,
+                synced: 1
+            });
+            expect(server.getCommitHistory).not.toHaveBeenCalled();
+        });
+
         test("syncPending pushes all pending drafts sequentially oldest-first", async () => {
             const draft1 = {
                 id: "d1",

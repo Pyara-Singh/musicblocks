@@ -300,7 +300,11 @@ describe("ProjectStorage", () => {
                 Projects: {
                     a: {
                         ProjectName: "A",
-                        commitDrafts: [{ id: "d", status: "pending", data: "song" }]
+                        commitDrafts: [
+                            { id: "d", status: "pending", data: "song" },
+                            { id: "d", status: "pending", data: "duplicate" },
+                            { status: "pending", data: "missing id" }
+                        ]
                     },
                     b: {
                         ProjectName: "B",
@@ -320,6 +324,7 @@ describe("ProjectStorage", () => {
             await storage.restore();
             expect(storage.data.Projects.a.recoveredPendingOperations).toBe(true);
             expect(storage.data.Projects.a.commitDrafts[0].data).toBe("song");
+            expect(storage.data.Projects.a.commitDrafts).toHaveLength(1);
             expect(storage.data.Projects.b.pendingRepoCreation).toBeNull();
             expect(storage.data.Projects.b.GitRepoData.hashedKey).toBe("key");
             expect(storage.data.Projects.b.recoveredPendingOperations).toBeUndefined();

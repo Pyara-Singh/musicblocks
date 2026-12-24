@@ -368,12 +368,10 @@ class OfflineCommitManager {
 
             // Pass 1 — create any pending repos first (each triggers its own syncPending)
             for (const id of Object.keys(projects)) {
-                if (
-                    !this.isOnline ||
-                    (this.storage.isCurrentLibrary && !(await this.storage.isCurrentLibrary()))
-                )
-                    break;
+                if (!this.isOnline) break;
                 if (this._hasPendingRepo(id)) {
+                    if (this.storage.isCurrentLibrary && !(await this.storage.isCurrentLibrary()))
+                        break;
                     const pending = projects[id].pendingRepoCreation;
                     try {
                         const result = await this._createPendingRepo(id, pending);
@@ -511,7 +509,8 @@ class OfflineCommitManager {
         }
 
         // Fall back to GitRepoData if explicit values not provided
-        const gitData = this.storage.data?.Projects?.[projectId]?.GitRepoData;
+        const project = this.storage.data?.Projects?.[projectId];
+        const gitData = project?.GitRepoData;
         const repo = repoName || gitData?.repoName;
         const key = hashedKey || gitData?.hashedKey;
 
@@ -530,12 +529,23 @@ class OfflineCommitManager {
         let syncedCount = 0;
 
         try {
-            const drafts = (this.storage.data?.Projects?.[projectId]?.commitDrafts || [])
+            const drafts = (project?.commitDrafts || [])
                 .filter(d => d.status === "pending")
                 .sort((a, b) => a.timestamp - b.timestamp); // oldest first
 
             for (const draft of drafts) {
                 if (this.storage.isCurrentLibrary && !(await this.storage.isCurrentLibrary())) {
+                    return { success: false, synced: syncedCount, error: "project_changed" };
+                }
+                const current = this.storage.data?.Projects?.[projectId];
+                if (
+                    current !== project ||
+                    current.GitRepoData?.repoName !== gitData?.repoName ||
+                    current.GitRepoData?.hashedKey !== gitData?.hashedKey ||
+                    current.recoveredPendingOperations ||
+                    !current.commitDrafts?.includes(draft) ||
+                    draft.status !== "pending"
+                ) {
                     return { success: false, synced: syncedCount, error: "project_changed" };
                 }
                 const result = await new Promise(resolve => {
@@ -566,8 +576,10 @@ class OfflineCommitManager {
                 );
             }
 
-            // Refresh local commit cache after a full successful sync
-            await this.refreshCache(projectId, repo);
+            // Acknowledgements can survive a conflict without making this tab current.
+            if (!this.storage.isCurrentLibrary || (await this.storage.isCurrentLibrary())) {
+                await this.refreshCache(projectId, repo);
+            }
 
             return { success: true, synced: syncedCount };
         } finally {

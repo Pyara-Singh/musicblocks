@@ -648,9 +648,19 @@ class ProjectStorage {
                                 continue;
                             }
                             if (Array.isArray(project.commitDrafts)) {
-                                project.commitDrafts = project.commitDrafts.filter(
-                                    draft => draft && typeof draft === "object"
-                                );
+                                const seenDraftIds = new Set();
+                                project.commitDrafts = project.commitDrafts.filter(draft => {
+                                    const draftId = draft?.id;
+                                    if (
+                                        typeof draftId !== "string" ||
+                                        !draftId.trim() ||
+                                        seenDraftIds.has(draftId)
+                                    ) {
+                                        return false;
+                                    }
+                                    seenDraftIds.add(draftId);
+                                    return true;
+                                });
                             } else if (project.commitDrafts !== undefined) {
                                 project.commitDrafts = [];
                             }

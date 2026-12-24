@@ -560,6 +560,8 @@ describe("OfflineCommitManager", () => {
             })
             .mockRejectedValueOnce(new Error("quota"));
         await manager.dispatchOnline("p1", "A", "first", 1, async () => ({ success: true }));
+        const receiptKey = manager._receiptKey("p1", persisted.Projects.p1.commitDrafts[0]);
+        expect(localStorage.getItem(receiptKey)).not.toBeNull();
         storage.data = persisted;
         const reloaded = new OfflineCommitManager(storage, server);
         try {
@@ -568,7 +570,7 @@ describe("OfflineCommitManager", () => {
             expect(next).toHaveBeenCalledTimes(1);
             expect(storage.data.Projects.p1.commitDrafts).toEqual([]);
             expect(server.editProject).not.toHaveBeenCalled();
-            expect(localStorage.getItem("mbGitFinishedIntent:p1")).toBeNull();
+            expect(localStorage.getItem(receiptKey)).toBeNull();
         } finally {
             reloaded.destroy();
         }

@@ -1106,12 +1106,32 @@ class GitDropdownUI {
                     this._prefetchCommits();
                     return true;
                 }
-                this._showDraftStatus(
-                    result.uncertain ||
-                        reconcileBeforeRetry ||
-                        server?.offlineManager?.hasUnconfirmedWrite?.(projectId)
-                );
+                if (result.cleanupPending) {
+                    this._showToast(
+                        _(
+                            "Saved locally. Retry status could not be stored. Keep this tab open and try saving again."
+                        ),
+                        "info"
+                    );
+                } else {
+                    this._showDraftStatus(
+                        result.uncertain ||
+                            reconcileBeforeRetry ||
+                            server?.offlineManager?.hasUnconfirmedWrite?.(projectId)
+                    );
+                }
                 return true;
+            } else if (result.error === "LOCAL_COPY_NOT_KEPT") {
+                this._showToast(
+                    result.uncertain
+                        ? _(
+                              "Upload status is unknown and no local copy was kept. Keep this tab open and save a local copy."
+                          )
+                        : _(
+                              "The upload was not sent and no local copy was kept. Keep this tab open and save a local copy."
+                          ),
+                    "error"
+                );
             } else if (result.status === 401 || result.status === 403) {
                 this._showToast(_("You don't have permission to save this project."), "error");
             } else if (result.error === "SAVE_REPOSITORY_CHANGED") {

@@ -1329,7 +1329,10 @@ class ServerInterface {
                         // while this request still owns its place in the queue.
                         return fallback();
                     }
-                    if ([400, 401, 403, 404].includes(result?.status) && !result.uncertain)
+                    if (
+                        result?.error === "LOCAL_COPY_NOT_KEPT" ||
+                        ([400, 401, 403, 404].includes(result?.status) && !result.uncertain)
+                    )
                         return result;
                     return result?.success ? result : fallback(result?.uncertain === true);
                 };
@@ -1346,6 +1349,7 @@ class ServerInterface {
                 if (
                     result?.offline ||
                     result?.error === "SAVE_REPOSITORY_CHANGED" ||
+                    result?.error === "LOCAL_COPY_NOT_KEPT" ||
                     ([400, 401, 403, 404].includes(result?.status) && !result.uncertain)
                 ) {
                     callback(result);

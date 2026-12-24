@@ -525,6 +525,9 @@ class ProjectStorage {
                     return false;
                 // Write backup of current persisted data before overwriting primary.
                 let existing = await this.get(this.LocalStorageKey);
+                if (existing === null && outcome && outcome.outcome !== "pending") {
+                    existing = await this.get(this.BackupStorageKey);
+                }
                 if (outcome?.outcome === "pending") {
                     existing ??= { ...this.data, Projects: {} };
                     existing.Projects ??= {};

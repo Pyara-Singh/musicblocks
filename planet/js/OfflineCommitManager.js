@@ -213,6 +213,39 @@ class OfflineCommitManager {
         return { success: true, offline: true, repository: repoName };
     }
 
+    async replaceUnconfirmedCreation(projectId, expected, projectName) {
+        const replacement = await this._queueProjectOperation(projectId, async () => {
+            const project = this.storage.data?.Projects?.[projectId];
+            const pending = project?.pendingRepoCreation;
+            if (
+                pending !== expected ||
+                !pending?.creationUnconfirmed ||
+                pending.confirmedRepository ||
+                project.GitRepoData?.hashedKey
+            )
+                return null;
+
+            const repoName = this._buildRepoName(projectName);
+            const previousBinding = project.GitRepoData;
+            const next = { ...pending, projectName, repoName };
+            delete next.creationUnconfirmed;
+            project.pendingRepoCreation = next;
+            project.GitRepoData = { ...previousBinding, repoName, hashedKey: "" };
+            try {
+                await this.storage.save();
+            } catch (error) {
+                if (project.pendingRepoCreation === next) {
+                    project.pendingRepoCreation = pending;
+                    project.GitRepoData = previousBinding;
+                }
+                throw error;
+            }
+            return repoName;
+        });
+        if (replacement) await this.triggerSync();
+        return replacement;
+    }
+
     /**
      * Creates the GitHub repo for a project that was started offline.
      * Uses the first offline draft as the initial commit data.

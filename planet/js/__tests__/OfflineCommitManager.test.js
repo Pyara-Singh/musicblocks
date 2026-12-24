@@ -221,6 +221,37 @@ describe("OfflineCommitManager", () => {
             await manager._createPendingRepo("p1", pending);
             expect(server.addProject).toHaveBeenCalledTimes(1);
         });
+        test("starts a separately named repository only after explicit recovery", async () => {
+            const project = storage.data.Projects.p1;
+            const pending = { repoName: "first-name", status: "pending" };
+            project.pendingRepoCreation = pending;
+            project.GitRepoData = { repoName: "first-name", hashedKey: "" };
+            server.addProject.mockImplementationOnce((data, callback) =>
+                callback({ success: false, error: "CREATE_UNCONFIRMED" })
+            );
+            await manager._createPendingRepo("p1", pending);
+            await manager.saveDraft("p1", "keep this draft", "save");
+            const afterReload = JSON.parse(JSON.stringify(project));
+            storage.data.Projects.p1 = afterReload;
+            await manager.triggerSync();
+            expect(server.addProject).toHaveBeenCalledTimes(1);
+            server.addProject.mockImplementationOnce((data, callback) =>
+                callback({ success: false, error: "OFFLINE_RETRY_REQUIRED" })
+            );
+
+            const repo = await manager.replaceUnconfirmedCreation(
+                "p1",
+                afterReload.pendingRepoCreation,
+                "Replacement"
+            );
+            expect(repo).toMatch(/^Replacement-/);
+            expect(afterReload.pendingRepoCreation).toMatchObject({ repoName: repo });
+            expect(afterReload.commitDrafts[0].data).toBe("keep this draft");
+            const attempted = server.addProject.mock.calls.map(
+                ([payload]) => JSON.parse(payload).repoName
+            );
+            expect(attempted).toEqual(["first-name", repo]);
+        });
         test("queueRepoCreation stores pendingRepoCreation and assigns placeholder GitRepoData", async () => {
             storage.data.Projects.p2 = {
                 ProjectName: "Brand New Track",

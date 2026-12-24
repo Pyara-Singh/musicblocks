@@ -390,9 +390,13 @@ class Publisher {
                 this.afterPublishProject(
                     {
                         success: false,
-                        error: _(
-                            "Wait for this project's repository setup to finish before publishing."
-                        )
+                        error: projectEntry.pendingRepoCreation.creationUnconfirmed
+                            ? _(
+                                  "Open Track My Project to recover the unconfirmed repository setup."
+                              )
+                            : _(
+                                  "Wait for this project's repository setup to finish before publishing."
+                              )
                     },
                     id,
                     title.value,

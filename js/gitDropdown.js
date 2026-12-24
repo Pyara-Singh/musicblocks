@@ -445,6 +445,28 @@ class GitDropdownUI {
     }
 
     async _showCreateFlow() {
+        const projectId = this._getProjectGitData()?.projectId;
+        const manager = this.activity?.planet?.planet?.OfflineCommitManager;
+        const pending = manager?.storage?.data?.Projects?.[projectId]?.pendingRepoCreation;
+        if (pending?.creationUnconfirmed && !pending.confirmedRepository) {
+            const decision = await window.MBDialog.prompt({
+                title: _("Finish tracking this project"),
+                message: _(
+                    "The earlier repository may already exist. Choose a name for a separate repository to sync your saved drafts."
+                ),
+                defaultValue: pending.projectName,
+                okText: _("Start a separate repository"),
+                cancelText: _("Cancel")
+            });
+            if (!decision?.trim() || !this._isOpenProject(projectId)) return;
+            try {
+                await manager.replaceUnconfirmedCreation(projectId, pending, decision.trim());
+            } catch (error) {
+                console.error("[GitDropdownUI] Could not restart repository setup:", error);
+                this._showToast(_("Could not save your project. Please try again."), "error");
+            }
+            return;
+        }
         if (this._getRepoName()) {
             await window.MBDialog.alert(
                 _(
@@ -783,10 +805,9 @@ class GitDropdownUI {
         // the network disappears *while* the PUT /edit is in-flight, the fetch
         // is cancelled immediately — no "network unreachable" toast, just a
         // silent fallback to an offline draft.
-        // If express is slow but alive the offline event never fires and we
-        // simply wait for the response as usual.
         const controller = new AbortController();
         const abortOnOffline = () => controller.abort("offline");
+        const deadline = setTimeout(() => controller.abort("timeout"), 20000);
         window.addEventListener("offline", abortOnOffline, { once: true });
 
         const body = { repoName, key: hashedKey, projectData, thumbnail, commitMessage };
@@ -826,6 +847,15 @@ class GitDropdownUI {
             return true;
         } catch (e) {
             window.removeEventListener("offline", abortOnOffline);
+            if (controller.signal.reason === "timeout") {
+                this._showToast(
+                    _(
+                        "The server did not confirm this save. Check the project's history before trying again."
+                    ),
+                    "error"
+                );
+                return false;
+            }
 
             // ── Network error or mid-commit disconnect → silent offline draft ─
             // AbortError  = we aborted because the offline event fired
@@ -855,6 +885,8 @@ class GitDropdownUI {
                 );
                 return false;
             }
+        } finally {
+            clearTimeout(deadline);
         }
     }
 

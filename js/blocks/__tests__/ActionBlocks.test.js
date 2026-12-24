@@ -393,11 +393,15 @@ describe("ActionBlocks", () => {
             expect(logo.eventList).toHaveProperty("event1");
         });
 
-        test("handles null event name", () => {
+        test("halts on an empty event name instead of broadcasting one", () => {
             const block = getBlock("dispatch");
+            logo.stopTurtle = false;
+
             block.flow([null], logo, 0, 15);
 
-            expect(activity.stage.dispatchEvent).toHaveBeenCalledWith(null);
+            expect(activity.stage.dispatchEvent).not.toHaveBeenCalled();
+            expect(logo.eventList).toEqual({});
+            expect(logo.stopTurtle).toBe(true);
         });
     });
 
@@ -1063,11 +1067,13 @@ describe("ActionBlocks", () => {
                 singer: { justCounting: [] }
             };
             activity.turtles.ithTurtle = jest.fn(() => tur);
-            block.flow(["event1", "testAction"], logo, 0, 10);
+            block.flow(["event1", "testAction"], logo, 0, 10, [7]);
             const listenerCall = logo.setTurtleListener.mock.calls[0];
             const listenerFn = listenerCall[2];
             listenerFn({});
             expect(tur.queue.length).toBe(1);
+            expect(tur.queue[0].receivedArg).toEqual([7]);
+            expect(tur.queue[0].fromEvent).toBe(true);
             expect(tur.parentFlowQueue).toContain(10);
         });
 
@@ -1087,6 +1093,7 @@ describe("ActionBlocks", () => {
             const listenerFn = listenerCall[2];
             listenerFn({});
             expect(tur.singer.runningFromEvent).toBe(true);
+            expect(tur.running).toBe(true);
             expect(logo.runFromBlockNow).toHaveBeenCalled();
         });
 

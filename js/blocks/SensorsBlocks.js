@@ -155,7 +155,7 @@ function setupSensorsBlocks(activity) {
                     if (isNaN(value)) {
                         logo.inputValues[turtle] = value;
                     } else {
-                        logo.inputValues[turtle] = parseFloat(value);
+                        logo.inputValues[turtle] = Number(value);
                     }
                     dismiss();
                     if (tur._inputRequest === request) logo.clearTurtleRun(turtle);

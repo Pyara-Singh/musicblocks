@@ -631,10 +631,7 @@ class Publisher {
         const Planet = this.Planet;
 
         if (!Planet.ConnectedToServer) {
-            // Keep the form intact so the student can still queue a publish offline.
-            // The OfflineCommitManager will replay the POST /create + /publish when
-            // connectivity returns. Show a dismissible amber banner instead of
-            // removing the form entirely.
+            // Keep the form intact while offline so the user can prepare the details.
             const banner = document.createElement("div");
             banner.id = "publisher-offline-banner";
             banner.style.cssText =
@@ -646,7 +643,7 @@ class Publisher {
                 `</svg>`;
             const message = document.createElement("span");
             message.textContent = _(
-                "You're currently offline. You can still fill in the details — your project will be queued and published automatically when you reconnect."
+                "You're currently offline. You can still fill in the details. Submit again when you reconnect."
             );
             banner.appendChild(message);
             const content = document.getElementById("publisher-content");

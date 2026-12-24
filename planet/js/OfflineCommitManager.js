@@ -519,6 +519,11 @@ class OfflineCommitManager {
     }
 
     async commitAfterPending(projectId, repoName, key, commit, saveOffline) {
+        if (!this.isOnline || navigator.onLine === false) {
+            const binding = this.storage.data?.Projects?.[projectId]?.GitRepoData;
+            if (key && binding?.repoName && binding.repoName !== repoName) return false;
+            return saveOffline();
+        }
         return this._queueProjectOperation(projectId, async () => {
             const project = this.storage.data?.Projects?.[projectId];
             if (!project) return saveOffline();
@@ -531,7 +536,8 @@ class OfflineCommitManager {
 
             const isCurrent = () =>
                 this.storage.data?.Projects?.[projectId] === project &&
-                project.GitRepoData === binding;
+                project.GitRepoData?.repoName === binding?.repoName &&
+                project.GitRepoData?.hashedKey === binding?.hashedKey;
             while (isCurrent() && project.commitDrafts?.some(draft => draft.status === "pending")) {
                 const result = await this._syncPending(projectId, repo, hashedKey);
                 if (!result.success || !this.isOnline) return saveOffline();
@@ -547,7 +553,8 @@ class OfflineCommitManager {
         return this._queueProjectOperation(projectId, () => {
             if (
                 this.storage.data?.Projects?.[projectId] !== project ||
-                project?.GitRepoData !== binding
+                project?.GitRepoData?.repoName !== binding?.repoName ||
+                project?.GitRepoData?.hashedKey !== binding?.hashedKey
             ) {
                 return { success: false, synced: 0, error: "project_changed" };
             }
@@ -591,7 +598,8 @@ class OfflineCommitManager {
             for (const draft of drafts) {
                 if (
                     this.storage.data?.Projects?.[projectId] !== project ||
-                    project.GitRepoData !== gitData ||
+                    project.GitRepoData?.repoName !== gitData?.repoName ||
+                    project.GitRepoData?.hashedKey !== gitData?.hashedKey ||
                     !project.commitDrafts?.includes(draft)
                 ) {
                     return { success: false, synced: syncedCount, error: "project_changed" };

@@ -873,6 +873,7 @@ describe("Publisher", () => {
             expect(content.firstChild).toBe(banner);
             expect(banner.querySelector("svg")).not.toBeNull();
             expect(banner.querySelector("span").textContent).toContain("currently offline");
+            expect(banner.querySelector("span").textContent).toContain("Submit again");
         });
 
         it("treats the translated text as plain text, not markup", () => {

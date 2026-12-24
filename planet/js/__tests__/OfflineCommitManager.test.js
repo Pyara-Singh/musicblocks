@@ -456,6 +456,7 @@ describe("OfflineCommitManager", () => {
                     saveOffline
                 );
                 expect(submitted).toEqual(["first"]);
+                project.GitRepoData = { ...project.GitRepoData, published: false };
                 finish({ success: true });
                 await Promise.all([replay, foreground]);
                 expect(submitted).toEqual(["first", "second", "online"]);
@@ -463,6 +464,44 @@ describe("OfflineCommitManager", () => {
                 expect(server.getCommitHistory).toHaveBeenCalledWith(repo, expect.any(Function));
             }
         );
+
+        test("persists a new offline save while a replay upload is still pending", async () => {
+            const { repoName, hashedKey } = storage.data.Projects.p1.GitRepoData;
+            server.getCommitHistory.mockImplementation((repo, callback) =>
+                callback({ success: true, data: [] })
+            );
+            await manager.saveDraft("p1", "first", "older");
+            let finish;
+            const uploading = new Promise(resolve => {
+                server.editProject.mockImplementationOnce((repo, key, data, message, callback) => {
+                    finish = callback;
+                    resolve();
+                });
+            });
+            const replay = manager.syncPending("p1", repoName, hashedKey);
+            await uploading;
+            jest.spyOn(manager, "isOnline", "get").mockReturnValue(false);
+            const commit = jest.fn();
+            const saveOffline = jest.fn(() => manager.saveDraft("p1", "second", "newer"));
+            try {
+                const saved = manager.commitAfterPending(
+                    "p1",
+                    repoName,
+                    hashedKey,
+                    commit,
+                    saveOffline
+                );
+                expect(saveOffline).toHaveBeenCalledTimes(1);
+                await expect(saved).resolves.toEqual({ saved: true });
+                expect(storage.data.Projects.p1.commitDrafts).toEqual(
+                    expect.arrayContaining([expect.objectContaining({ data: "second" })])
+                );
+                expect(commit).not.toHaveBeenCalled();
+            } finally {
+                finish({ success: true });
+                await replay;
+            }
+        });
 
         test("stops submitting the remaining batch after the project is deleted", async () => {
             await manager.saveDraft("p1", "first", "older");

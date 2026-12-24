@@ -187,6 +187,34 @@ describe("ProjectStorage", () => {
             });
         });
 
+        it("links a confirmed creation without overwriting another tab's project", async () => {
+            const pendingRepoCreation = { repoName: "pending", status: "pending", tags: ["music"] };
+            await storage.set(storage.LocalStorageKey, {
+                Projects: { song: { pendingRepoCreation } }
+            });
+            const otherTab = new ProjectStorage(mockPlanet);
+            otherTab.LocalStorage = mockLocalforage;
+            await storage.restore();
+            await otherTab.restore();
+            otherTab.data.Projects.other = { ProjectName: "Other tab" };
+            await otherTab.save();
+
+            await expect(
+                storage.recordReplayOutcome(
+                    "song",
+                    storage.data.Projects.song.pendingRepoCreation,
+                    { repoName: "created", hashedKey: "key" }
+                )
+            ).resolves.toBe(true);
+            const library = await storage.get(storage.LocalStorageKey);
+            expect(library.Projects.song).toMatchObject({
+                GitRepoData: { repoName: "created", hashedKey: "key", tags: ["music"] },
+                pendingRepoCreation: null
+            });
+            expect(library.Projects.other).toEqual({ ProjectName: "Other tab" });
+            expect(await storage.isCurrentLibrary()).toBe(false);
+        });
+
         it("should save data under the primary key", async () => {
             storage.data = { Projects: {}, LikedProjects: {} };
             await storage.save();

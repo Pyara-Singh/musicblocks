@@ -261,6 +261,27 @@ describe("OfflineCommitManager", () => {
     });
 
     describe("Syncing Pending Commits", () => {
+        test("does not replay the same edit after a timed-out upload", async () => {
+            await manager.saveDraft("p1", "first", "save");
+            const update = storage.updateDraftStatus.getMockImplementation();
+            storage.updateDraftStatus.mockImplementation(
+                async (id, draftId, status, sha, flags) => {
+                    await update(id, draftId, status, sha);
+                    Object.assign(storage.data.Projects[id].commitDrafts[0], flags);
+                }
+            );
+            server.editProject.mockImplementationOnce((repo, key, data, message, callback) =>
+                callback({ success: false, error: "EDIT_UNCONFIRMED" })
+            );
+
+            await expect(manager.syncPending("p1")).resolves.toMatchObject({
+                error: "EDIT_UNCONFIRMED"
+            });
+            await expect(manager.syncPending("p1")).resolves.toMatchObject({
+                error: "EDIT_UNCONFIRMED"
+            });
+            expect(server.editProject).toHaveBeenCalledTimes(1);
+        });
         test("does not send the rest of a batch after its project is deleted", async () => {
             await manager.saveDraft("p1", "first", "older");
             await manager.saveDraft("p1", "second", "newer");
@@ -443,6 +464,7 @@ describe("OfflineCommitManager", () => {
             expect(server.addProject).toHaveBeenCalledWith(
                 expect.any(String),
                 expect.any(Function),
+                true,
                 true
             );
             expect(projects.p1.pendingRepoCreation).toBe(first);

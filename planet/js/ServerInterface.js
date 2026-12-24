@@ -257,7 +257,7 @@ class ServerInterface {
      * @param {boolean}        [withTimeout=false] Apply the request deadline.
      * @returns {Promise<any|null>}
      */
-    async _post(path, body, method = "POST", withTimeout = false) {
+    async _post(path, body, method = "POST", withTimeout = false, unconfirmed = null) {
         const controller = withTimeout ? new AbortController() : null;
         const timer = controller ? setTimeout(() => controller.abort(), this.RequestTimeout) : null;
         try {
@@ -271,18 +271,22 @@ class ServerInterface {
                 ...(controller ? { signal: controller.signal } : {})
             });
             if (!res.ok) {
+                if (unconfirmed && res.status >= 500) return unconfirmed;
                 const text = await res.text().catch(() => "");
                 console.warn(`[ServerInterface] ${method} ${path} → HTTP ${res.status}`, text);
                 try {
-                    return JSON.parse(text);
+                    const data = JSON.parse(text);
+                    return unconfirmed
+                        ? { error: data?.error || data?.message || `HTTP_${res.status}` }
+                        : data;
                 } catch (_) {
-                    return null;
+                    return unconfirmed ? { error: `HTTP_${res.status}` } : null;
                 }
             }
             return await res.json();
         } catch (err) {
             console.error(`[ServerInterface] ${method} ${path} failed:`, err);
-            return null;
+            return unconfirmed;
         } finally {
             if (timer) clearTimeout(timer);
         }
@@ -767,7 +771,7 @@ class ServerInterface {
      * @param {string}   serialisedProjectJSON  JSON string from Publisher
      * @param {Function} callback               called with { success, key, repository }
      */
-    async addProject(serialisedProjectJSON, callback, onlineOnly = false) {
+    async addProject(serialisedProjectJSON, callback, onlineOnly = false, replay = false) {
         // ── Offline guard ────────────────────────────────────────────────
         // If we have no internet, queue the repo creation locally.
         // A placeholder repo ID is assigned so offline commits can still be saved.
@@ -828,10 +832,15 @@ class ServerInterface {
                 thumbnail: projectObj.thumbnail || projectObj.ProjectImage || ""
             };
 
-            const response = await this._post("/create", body);
+            const response = replay
+                ? await this._post("/create", body, "POST", true, { error: "CREATE_UNCONFIRMED" })
+                : await this._post("/create", body);
 
             if (!response || !response.key || !response.repository) {
-                callback({ success: false, error: response?.error || "CREATE_FAILED" });
+                callback({
+                    success: false,
+                    error: response?.error || (replay ? "CREATE_UNCONFIRMED" : "CREATE_FAILED")
+                });
                 return;
             }
 
@@ -931,16 +940,24 @@ class ServerInterface {
      * @param {string}   commitMessage
      * @param {Function} callback
      */
-    async editProject(repoName, key, projectData, commitMessage, callback) {
+    async editProject(repoName, key, projectData, commitMessage, callback, replay = false) {
         try {
             const response = await this._post(
                 "/edit",
                 { repoName, key, projectData, commitMessage },
-                "PUT"
+                "PUT",
+                ...(replay ? [true, { error: "EDIT_UNCONFIRMED" }] : [])
             );
 
-            if (!response || response.error) {
-                callback({ success: false, error: response?.error || "EDIT_FAILED" });
+            if (
+                !response ||
+                response.error ||
+                (replay && response.message !== "Project updated successfully")
+            ) {
+                callback({
+                    success: false,
+                    error: response?.error || (replay ? "EDIT_UNCONFIRMED" : "EDIT_FAILED")
+                });
                 return;
             }
 

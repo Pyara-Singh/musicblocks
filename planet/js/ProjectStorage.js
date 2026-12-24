@@ -284,6 +284,53 @@ class ProjectStorage {
         await this.save();
     }
 
+    async recordReplayOutcome(id, pending, outcome) {
+        return this._withStorageLock(async () => {
+            const local = this.data.Projects[id];
+            if (local?.pendingRepoCreation !== pending) return false;
+            const library = await this.get(this.LocalStorageKey);
+            const latest = library?.Projects?.[id];
+            if (
+                !latest ||
+                latest.recoveredPendingOperations ||
+                latest.GitRepoData?.hashedKey ||
+                JSON.stringify(latest.pendingRepoCreation) !== JSON.stringify(pending)
+            ) {
+                return false;
+            }
+            const wasCurrent = JSON.stringify(library) === this._loadedPrimary;
+            if (outcome.creationUnconfirmed) {
+                latest.pendingRepoCreation.creationUnconfirmed = true;
+            } else {
+                latest.GitRepoData = {
+                    repoName: outcome.repoName,
+                    hashedKey: outcome.hashedKey,
+                    description: pending.description || "",
+                    tags: pending.tags || []
+                };
+                latest.pendingRepoCreation = null;
+            }
+            await this.set(this.LocalStorageKey, library, wasCurrent);
+            if (this.data.Projects[id] === local && local.pendingRepoCreation === pending) {
+                local.GitRepoData = latest.GitRepoData;
+                local.pendingRepoCreation = latest.pendingRepoCreation;
+            }
+            return true;
+        });
+    }
+
+    async canReplayDraft(id, repo, key, draft) {
+        const library = await this.get(this.LocalStorageKey);
+        const project = library?.Projects?.[id];
+        return Boolean(
+            project &&
+            !project.recoveredPendingOperations &&
+            project.GitRepoData?.repoName === repo &&
+            project.GitRepoData?.hashedKey === key &&
+            project.commitDrafts?.some(saved => JSON.stringify(saved) === JSON.stringify(draft))
+        );
+    }
+
     /**
      * Returns how many drafts for a project currently have status 'pending'.
      * Used by OfflineCommitManager to enforce the 5-draft cap.
@@ -361,17 +408,22 @@ class ProjectStorage {
      * @param {string} [sha]     GitHub commit SHA (set after successful sync)
      * @returns {Promise<void>}
      */
-    async updateDraftStatus(id, draftId, status, sha) {
+    async updateDraftStatus(id, draftId, status, sha, flags) {
         const project = this.data.Projects[id];
         if (!project) return;
         const draft = (project.commitDrafts || []).find(d => d.id === draftId);
         if (!draft) return;
         draft.status = status;
         if (sha) draft.sha = sha;
+        if (flags?.replayUnconfirmed) draft.replayUnconfirmed = true;
         try {
             await this.save();
         } catch (error) {
-            if (error.code !== "PLANET_STORAGE_CONFLICT" || status !== "synced") throw error;
+            if (
+                error.code !== "PLANET_STORAGE_CONFLICT" ||
+                (status !== "synced" && !flags?.replayUnconfirmed)
+            )
+                throw error;
             // Keep the other tab's changes and record only the acknowledged draft.
             await this._withStorageLock(async () => {
                 const library = await this.get(this.LocalStorageKey);
@@ -385,6 +437,7 @@ class ProjectStorage {
                 if (savedDraft?.status !== "pending") return;
                 savedDraft.status = status;
                 if (sha) savedDraft.sha = sha;
+                if (flags?.replayUnconfirmed) savedDraft.replayUnconfirmed = true;
                 await this.set(this.LocalStorageKey, library, false);
             });
         }

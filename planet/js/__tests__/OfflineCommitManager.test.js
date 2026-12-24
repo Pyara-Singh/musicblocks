@@ -783,6 +783,38 @@ describe("OfflineCommitManager", () => {
         expect(server.editProject).not.toHaveBeenCalled();
     });
 
+    test("does not drain an unbound draft to a foreground request's old repository", async () => {
+        const project = storage.data.Projects.p1;
+        project.GitRepoData.repoName = "old";
+        await manager.saveDraft("p1", "legacy draft", "old save");
+        let release;
+        const hold = manager._queueProjectOperation(
+            "p1",
+            () =>
+                new Promise(resolve => {
+                    release = resolve;
+                })
+        );
+        while (!release) await Promise.resolve();
+        const commit = jest.fn();
+        const save = manager.commitAfterPending(
+            "p1",
+            "old",
+            "key",
+            commit,
+            manager.reserveSave(),
+            undefined,
+            () => project.GitRepoData.repoName === "old"
+        );
+        project.GitRepoData.repoName = "replacement";
+        release();
+        await hold;
+        await expect(save).resolves.toMatchObject({ error: "SAVE_REPOSITORY_CHANGED" });
+        expect(server.editProject).not.toHaveBeenCalled();
+        expect(commit).not.toHaveBeenCalled();
+        expect(project.commitDrafts[0].status).toBe("pending");
+    });
+
     test.each(["foreground", "replay"])("does not send a detached %s intent", async mode => {
         await new Promise(resolve => setTimeout(resolve, 0));
         if (mode === "replay") await manager.saveDraft("p1", "A", "first");

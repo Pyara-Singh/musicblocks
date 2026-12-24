@@ -645,6 +645,7 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
                 "my-key",
                 expect.any(Function),
                 42,
+                expect.any(Function),
                 expect.any(Function)
             );
             const request = global.fetch.mock.calls.find(call => call[1]?.method === "PUT");
@@ -719,7 +720,9 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
                 manager._monitor = { isOnline: false };
                 manager.storage = {
                     save: jest.fn().mockResolvedValue(),
-                    data: { Projects: { p1: { commitDrafts: [] } } }
+                    data: {
+                        Projects: { p1: { commitDrafts: [], GitRepoData: { repoName: "repo" } } }
+                    }
                 };
                 manager.server = {
                     offlineManager: manager,

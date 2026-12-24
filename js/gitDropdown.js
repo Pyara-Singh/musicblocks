@@ -961,15 +961,28 @@ class GitDropdownUI {
                 throw error;
             return saveOffline();
         };
+        const destinationMatches = () => {
+            const projects = offlineManager.storage?.data?.Projects;
+            return !projects || projects[projectId]?.GitRepoData?.repoName === repoName;
+        };
         try {
-            return await offlineManager.commitAfterPending(
+            const result = await offlineManager.commitAfterPending(
                 projectId,
                 repoName,
                 hashedKey,
                 save,
                 saveOrder,
-                fallback
+                fallback,
+                destinationMatches
             );
+            if (result?.error === "SAVE_REPOSITORY_CHANGED") {
+                this._showToast(
+                    _("The project's repository changed. Reopen the project before saving."),
+                    "error"
+                );
+                return false;
+            }
+            return result;
         } catch (error) {
             console.error("[GitDropdownUI] Pending saves could not sync:", error);
             this._showToast(

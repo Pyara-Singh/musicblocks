@@ -1290,13 +1290,15 @@ class ServerInterface {
                             });
                         });
                     });
+                const destinationMatches = () =>
+                    !bridgeSave ||
+                    this.Planet?.ProjectStorage?.data?.Projects?.[projectId]?.GitRepoData
+                        ?.repoName === repoName;
                 const save = async () => {
                     if (!this.offlineManager.isOnline) return fallback();
-                    const destinationMatches = () =>
-                        !bridgeSave ||
-                        this.Planet?.ProjectStorage?.data?.Projects?.[projectId]?.GitRepoData
-                            ?.repoName === repoName;
-                    if (!destinationMatches()) return fallback();
+                    if (!destinationMatches()) {
+                        return { success: false, error: "SAVE_REPOSITORY_CHANGED" };
+                    }
                     let result;
                     try {
                         result = await this.offlineManager.dispatchOnline(
@@ -1337,11 +1339,13 @@ class ServerInterface {
                     hashedKey,
                     save,
                     saveOrder,
-                    fallback
+                    fallback,
+                    destinationMatches
                 );
 
                 if (
                     result?.offline ||
+                    result?.error === "SAVE_REPOSITORY_CHANGED" ||
                     ([400, 401, 403, 404].includes(result?.status) && !result.uncertain)
                 ) {
                     callback(result);

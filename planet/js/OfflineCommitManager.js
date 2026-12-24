@@ -826,17 +826,27 @@ class OfflineCommitManager {
         hashedKey,
         commit,
         order = this.reserveSave(),
-        fallback
+        fallback,
+        destinationMatches = () => true
     ) {
         const pending = this._pendingDraftIds(projectId);
         return this._queueProjectOperation(
             projectId,
             async () => {
                 await this._includeEarlierDrafts(projectId, pending, order);
+                if (!destinationMatches()) {
+                    return { success: false, error: "SAVE_REPOSITORY_CHANGED" };
+                }
                 if (pending.size > 0) {
                     let result;
                     try {
-                        result = await this._syncPending(projectId, repoName, hashedKey, pending);
+                        result = await this._syncPending(
+                            projectId,
+                            repoName,
+                            hashedKey,
+                            pending,
+                            destinationMatches
+                        );
                     } catch (error) {
                         if (fallback) return fallback(error);
                         throw error;
@@ -852,13 +862,18 @@ class OfflineCommitManager {
                         }
                     }
                     if (!result.success) {
+                        if (!destinationMatches() || result.error === "SAVE_REPOSITORY_CHANGED") {
+                            return { success: false, error: "SAVE_REPOSITORY_CHANGED" };
+                        }
                         const error = new Error(result.error || "Pending saves could not sync");
                         if (result.uncertain) error.uncertain = true;
                         if (fallback) return fallback(error);
                         throw error;
                     }
                 }
-                return commit();
+                return destinationMatches()
+                    ? commit()
+                    : { success: false, error: "SAVE_REPOSITORY_CHANGED" };
             },
             false,
             fallback && (error => fallback(error, true))
@@ -874,7 +889,7 @@ class OfflineCommitManager {
         });
     }
 
-    async _syncPending(projectId, repoName, hashedKey, pending) {
+    async _syncPending(projectId, repoName, hashedKey, pending, destinationMatches = () => true) {
         // Fall back to GitRepoData if explicit values not provided
         const gitData = this.storage.data?.Projects?.[projectId]?.GitRepoData;
         const repo = repoName || gitData?.repoName;
@@ -910,6 +925,13 @@ class OfflineCommitManager {
 
             if (!drafts.length) return { success: true, synced: 0 };
             for (const draft of drafts) {
+                if (!destinationMatches()) {
+                    return {
+                        success: false,
+                        synced: syncedCount,
+                        error: "SAVE_REPOSITORY_CHANGED"
+                    };
+                }
                 if (draft.repoName && draft.repoName !== repo) {
                     continue;
                 }
@@ -967,8 +989,9 @@ class OfflineCommitManager {
                     }
                 }
                 if (
-                    draft.repoName &&
-                    this.storage.data?.Projects?.[projectId]?.GitRepoData?.repoName !== repo
+                    !destinationMatches() ||
+                    (draft.repoName &&
+                        this.storage.data?.Projects?.[projectId]?.GitRepoData?.repoName !== repo)
                 ) {
                     if (!reconcile) {
                         delete draft.reconcileBeforeRetry;

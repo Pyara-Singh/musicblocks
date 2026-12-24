@@ -254,6 +254,7 @@ describe("OfflineCommitManager", () => {
         await new Promise(resolve => setTimeout(resolve, 0));
         const api = Object.create(ServerInterface.prototype);
         api.offlineManager = manager;
+        storage.data.Projects.p1.GitRepoData.repoName = "repo";
         let persisted, release, entered;
         const gate = new Promise(resolve => {
             release = resolve;
@@ -761,6 +762,25 @@ describe("OfflineCommitManager", () => {
         } finally {
             restored.destroy();
         }
+    });
+
+    test("keeps a skipped foreground intent bound to its original repository", async () => {
+        await new Promise(resolve => setTimeout(resolve, 0));
+        const project = storage.data.Projects.p1;
+        storage.save.mockImplementationOnce(async () => {
+            project.GitRepoData = { repoName: "replacement", hashedKey: "replacement-key" };
+        });
+        await manager.dispatchOnline(
+            "p1",
+            "old project data",
+            "save",
+            1,
+            async () => ({ skipped: true }),
+            "original"
+        );
+        expect(project.commitDrafts[0]).toMatchObject({ repoName: "original", status: "pending" });
+        await manager.syncPending("p1", "replacement", "replacement-key");
+        expect(server.editProject).not.toHaveBeenCalled();
     });
 
     test.each(["foreground", "replay"])("does not send a detached %s intent", async mode => {

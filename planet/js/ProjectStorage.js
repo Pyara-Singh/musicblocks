@@ -555,15 +555,17 @@ class ProjectStorage {
                     const { projectId, draft } = newDraft;
                     const project = this.data.Projects[projectId];
                     if (!project) return false;
-                    // Persist the draft before adding it to the live replay queue.
+                    // Use the write result directly so a failed read-back cannot
+                    // hide a persisted draft from the live replay queue.
                     const drafts = Array.isArray(project.commitDrafts) ? project.commitDrafts : [];
-                    await this.set(this.LocalStorageKey, {
+                    const snapshot = {
                         ...this.data,
                         Projects: {
                             ...this.data.Projects,
                             [projectId]: { ...project, commitDrafts: [...drafts, draft] }
                         }
-                    });
+                    };
+                    await this.LocalStorage.setItem(this.LocalStorageKey, JSON.stringify(snapshot));
                     if (!Array.isArray(project.commitDrafts)) project.commitDrafts = [];
                     project.commitDrafts.push(draft);
                 } else {

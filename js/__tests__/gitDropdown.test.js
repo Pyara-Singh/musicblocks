@@ -2155,7 +2155,8 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
                 expect.anything(),
                 "Lost connection",
                 expect.any(Number),
-                expect.any(Function)
+                expect.any(Function),
+                "guitar-song"
             );
             expect(localStorage.getItem("mbGitLastSavedHash:copy")).toBeNull();
         });

@@ -879,7 +879,8 @@ class GitDropdownUI {
                     projectData,
                     commitMessage,
                     saveOrder,
-                    send
+                    send,
+                    repoName
                 );
                 if (!result.success) {
                     if (result.error === "LOCAL_COPY_NOT_KEPT") {
@@ -1103,6 +1104,11 @@ class GitDropdownUI {
             } else if (result.error === "SAVE_REPOSITORY_CHANGED") {
                 this._showToast(
                     _("The project's repository changed. Reopen the project before saving."),
+                    "error"
+                );
+            } else if (result.error === "OFFLINE_MANAGER_NOT_INITIALISED") {
+                this._showToast(
+                    _("Project syncing is unavailable. Reopen Music Blocks and try saving again."),
                     "error"
                 );
             } else if (result.error === "OFFLINE_DRAFT_CAP_REACHED") {

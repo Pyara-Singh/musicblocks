@@ -1319,14 +1319,16 @@ class ServerInterface {
                                         )
                                     ).catch(reject);
                                 });
-                            }
+                            },
+                            repoName
                         );
                     } catch (_) {
                         // Intent persistence failed before dispatch. Store the fallback
                         // while this request still owns its place in the queue.
                         return fallback();
                     }
-                    if (result?.status === 401 || result?.status === 403) return result;
+                    if ([400, 401, 403, 404].includes(result?.status) && !result.uncertain)
+                        return result;
                     return result?.success ? result : fallback(result?.uncertain === true);
                 };
                 const result = await this.offlineManager.commitAfterPending(
@@ -1338,7 +1340,10 @@ class ServerInterface {
                     fallback
                 );
 
-                if (result?.offline || result?.status === 401 || result?.status === 403) {
+                if (
+                    result?.offline ||
+                    ([400, 401, 403, 404].includes(result?.status) && !result.uncertain)
+                ) {
                     callback(result);
                     return;
                 }

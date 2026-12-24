@@ -110,6 +110,22 @@ describe("ProjectStorage", () => {
     });
 
     describe("save()", () => {
+        it("keeps a persisted draft available even if the next read would fail", async () => {
+            storage.data = { Projects: { p: {} } };
+            const draft = { id: "draft", status: "pending" };
+            const write = mockLocalforage.setItem.getMockImplementation();
+            mockLocalforage.setItem.mockImplementationOnce(async (key, value) => {
+                await write(key, value);
+                mockLocalforage.getItem.mockRejectedValueOnce(new Error("read unavailable"));
+            });
+
+            await expect(storage.addCommitDraft("p", draft)).resolves.toBe(true);
+            expect(storage.data.Projects.p.commitDrafts).toEqual([draft]);
+            expect(
+                JSON.parse(mockLocalforage._store[storage.LocalStorageKey]).Projects.p
+            ).toHaveProperty("commitDrafts", [draft]);
+        });
+
         it("excludes a failed draft from later saves and replay", async () => {
             storage.data = { Projects: { p: {} } };
             const failed = { id: "failed", status: "pending" };

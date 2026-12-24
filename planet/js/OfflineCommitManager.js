@@ -657,7 +657,7 @@ class OfflineCommitManager {
 
     // Called inside the project queue. A reload during dispatch must see the
     // same barrier as an interrupted replay, including the original snapshot.
-    async dispatchOnline(projectId, data, message, order, send) {
+    async dispatchOnline(projectId, data, message, order, send, repoName) {
         const project = this.storage.data.Projects[projectId];
         if (!project) throw new Error("Unknown project");
         const drafts = (project.commitDrafts ??= []);
@@ -672,6 +672,7 @@ class OfflineCommitManager {
             reconcileBeforeRetry: true,
             sha: null
         };
+        if (repoName) intent.repoName = repoName;
         this._draftOrders.set(intent.id, order);
         drafts.push(intent);
         const remove = () => {

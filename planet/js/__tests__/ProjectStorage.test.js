@@ -329,8 +329,9 @@ describe("ProjectStorage", () => {
                     a: {
                         ProjectName: "A",
                         commitDrafts: [
-                            { id: "d", status: "pending", data: "song" },
-                            { id: "d", status: "pending", data: "duplicate" },
+                            { id: "d", status: "pending", data: "song", timestamp: 1234 },
+                            { id: "d", status: "pending", data: "duplicate", timestamp: 1234 },
+                            { id: "bad-date", status: "pending", data: "missing timestamp" },
                             { status: "pending", data: "missing id" }
                         ]
                     },
@@ -360,6 +361,19 @@ describe("ProjectStorage", () => {
             expect(storage.data.Projects.d.recoveredPendingOperations).toBe(true);
             expect(storage.data.Projects.d.pendingRepoCreation.repoName).toBe("new");
             expect(await storage.get(storage.LocalStorageKey)).toEqual(storage.data);
+        });
+
+        it("clears the active project when recovery removes its malformed entry", async () => {
+            await storage.set(storage.BackupStorageKey, {
+                CurrentProject: "bad",
+                Projects: { bad: null, good: { ProjectName: "Saved" } }
+            });
+            await storage.set(storage.LocalStorageKey, { Projects: null });
+
+            await storage.restore();
+
+            expect(storage.getCurrentProjectID()).toBeUndefined();
+            expect(storage.data.Projects).toEqual({ good: { ProjectName: "Saved" } });
         });
 
         it.each([{ Projects: null }, {}, { Projects: [] }, [], 42])(

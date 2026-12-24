@@ -707,6 +707,8 @@ class ProjectStorage {
                                     if (
                                         typeof draftId !== "string" ||
                                         !draftId.trim() ||
+                                        !Number.isFinite(draft.timestamp) ||
+                                        !Number.isFinite(new Date(draft.timestamp).getTime()) ||
                                         seenDraftIds.has(draftId)
                                     ) {
                                         return false;
@@ -732,6 +734,9 @@ class ProjectStorage {
                             ) {
                                 project.recoveredPendingOperations = true;
                             }
+                        }
+                        if (!Object.hasOwn(recovered.Projects, recovered.CurrentProject)) {
+                            delete recovered.CurrentProject;
                         }
                         this.data = recovered;
                         this._restoredFromBackup = true;

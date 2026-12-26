@@ -221,6 +221,56 @@ class OfflineCommitManager {
      * @param {Object} pendingCreation  the pendingRepoCreation object from ProjectStorage
      * @returns {Promise<{ success: boolean, synced: number }>}
      */
+    getUnconfirmedOperation(projectId) {
+        const project = this.storage.data?.Projects?.[projectId];
+        if (!project || project.recoveredPendingOperations) return null;
+        if (project.pendingRepoCreation?.creationUnconfirmed) return project.pendingRepoCreation;
+        return (
+            project.commitDrafts?.find(
+                draft => draft.status === "pending" && draft.replayUnconfirmed
+            ) || null
+        );
+    }
+
+    async resolveUnconfirmedOperation(projectId, expected, resolution) {
+        const resolve = async () => {
+            if (!expected || this.getUnconfirmedOperation(projectId) !== expected) return false;
+            const project = this.storage.data.Projects[projectId];
+            const priorRepo = project.GitRepoData;
+            const priorPending = project.pendingRepoCreation;
+            if (expected === priorPending) {
+                if (resolution !== "retry" || priorRepo?.hashedKey) return false;
+                const repoName = this._buildRepoName(expected.projectName || "untitled");
+                const replacement = { ...expected, repoName };
+                delete replacement.creationUnconfirmed;
+                project.pendingRepoCreation = replacement;
+                project.GitRepoData = { ...priorRepo, repoName, hashedKey: "" };
+            } else {
+                if (resolution !== "retry" && resolution !== "synced") return false;
+                delete expected.replayUnconfirmed;
+                if (resolution === "synced") expected.status = "synced";
+            }
+            try {
+                await this.storage.save();
+            } catch (error) {
+                if (expected === priorPending) {
+                    project.pendingRepoCreation = priorPending;
+                    project.GitRepoData = priorRepo;
+                } else {
+                    expected.replayUnconfirmed = true;
+                    expected.status = "pending";
+                }
+                throw error;
+            }
+            return true;
+        };
+        const changed = navigator.locks
+            ? await navigator.locks.request("musicblocks-planet-replay", resolve)
+            : await resolve();
+        if (changed) await this.triggerSync();
+        return changed;
+    }
+
     async _createPendingRepo(projectId, pendingCreation) {
         const project = this.storage.data?.Projects?.[projectId];
         if (!this.isOnline) {

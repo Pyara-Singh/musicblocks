@@ -255,9 +255,8 @@ class ProjectStorage {
      * @returns {Promise<void>}
      */
     async setPendingRepoCreation(id, details) {
-        // Auto-initialise the project slot if it doesn't exist yet.
-        if (!this.data.Projects[id]) {
-            this.data.Projects[id] = {
+        await this._withStorageLock(() => {
+            const project = (this.data.Projects[id] ??= {
                 ProjectName: this.defaultProjectName,
                 ProjectData: null,
                 ProjectImage: null,
@@ -267,9 +266,11 @@ class ProjectStorage {
                 cachedCommits: [],
                 pendingRepoCreation: null,
                 DateLastModified: Date.now()
-            };
-        }
-        this.data.Projects[id].pendingRepoCreation = { ...details, status: "pending" };
+            });
+            if (project.GitRepoData?.hashedKey)
+                throw new Error("The project already has a repository.");
+            project.pendingRepoCreation = { ...details, status: "pending" };
+        });
         await this.save();
     }
 
@@ -279,22 +280,28 @@ class ProjectStorage {
      * @returns {Promise<void>}
      */
     async clearPendingRepoCreation(id) {
-        if (!this.data.Projects[id]) return;
-        this.data.Projects[id].pendingRepoCreation = null;
-        await this.save();
+        const changed = await this._withStorageLock(() => {
+            const project = this.data.Projects[id];
+            if (!project?.pendingRepoCreation) return false;
+            project.pendingRepoCreation = null;
+            return true;
+        });
+        if (changed) await this.save();
     }
 
     async recordReplayOutcome(id, pending, outcome) {
         return this._withStorageLock(async () => {
             const local = this.data.Projects[id];
             if (local?.pendingRepoCreation !== pending) return false;
+            const expected = JSON.stringify(pending);
+            if (outcome.creationUnconfirmed) pending.creationUnconfirmed = true;
             const library = await this.get(this.LocalStorageKey);
             const latest = library?.Projects?.[id];
             if (
                 !latest ||
                 latest.recoveredPendingOperations ||
                 latest.GitRepoData?.hashedKey ||
-                JSON.stringify(latest.pendingRepoCreation) !== JSON.stringify(pending)
+                JSON.stringify(latest.pendingRepoCreation) !== expected
             ) {
                 return false;
             }
@@ -311,10 +318,10 @@ class ProjectStorage {
                 latest.pendingRepoCreation = null;
             }
             await this.set(this.LocalStorageKey, library, wasCurrent);
-            if (this.data.Projects[id] === local && local.pendingRepoCreation === pending) {
-                local.GitRepoData = latest.GitRepoData;
-                local.pendingRepoCreation = latest.pendingRepoCreation;
-            }
+            if (this.data.Projects[id] !== local || local.pendingRepoCreation !== pending)
+                return false;
+            local.GitRepoData = latest.GitRepoData;
+            local.pendingRepoCreation = latest.pendingRepoCreation;
             return true;
         });
     }

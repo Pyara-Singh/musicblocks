@@ -261,6 +261,22 @@ describe("OfflineCommitManager", () => {
     });
 
     describe("Syncing Pending Commits", () => {
+        test("persists the user's resolution before resuming an unconfirmed edit", async () => {
+            await manager.saveDraft("p1", "draft", "save");
+            const draft = storage.data.Projects.p1.commitDrafts[0];
+            draft.replayUnconfirmed = true;
+            jest.spyOn(manager, "triggerSync").mockImplementation(async () => {
+                expect(storage.save).toHaveBeenCalled();
+                expect(draft.status).toBe("synced");
+                expect(draft.replayUnconfirmed).toBeUndefined();
+            });
+
+            await expect(manager.resolveUnconfirmedOperation("p1", draft, "synced")).resolves.toBe(
+                true
+            );
+            expect(manager.triggerSync).toHaveBeenCalledTimes(1);
+            expect(server.editProject).not.toHaveBeenCalled();
+        });
         test("does not replay the same edit after a timed-out upload", async () => {
             await manager.saveDraft("p1", "first", "save");
             const update = storage.updateDraftStatus.getMockImplementation();

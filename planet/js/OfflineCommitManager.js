@@ -883,9 +883,16 @@ class OfflineCommitManager {
     async syncPending(projectId, repoName, hashedKey) {
         const order = this.reserveSave();
         const pending = this._pendingDraftIds(projectId);
+        const project = this.storage.data?.Projects?.[projectId];
+        const expectedRepo = project?.GitRepoData?.repoName;
+        const expectedKey = project?.GitRepoData?.hashedKey;
+        const destinationMatches = () =>
+            this.storage.data?.Projects?.[projectId] === project &&
+            project?.GitRepoData?.repoName === expectedRepo &&
+            project?.GitRepoData?.hashedKey === expectedKey;
         return this._queueProjectOperation(projectId, async () => {
             await this._includeEarlierDrafts(projectId, pending, order);
-            return this._syncPending(projectId, repoName, hashedKey, pending);
+            return this._syncPending(projectId, repoName, hashedKey, pending, destinationMatches);
         });
     }
 

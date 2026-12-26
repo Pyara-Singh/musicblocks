@@ -977,6 +977,10 @@ class ModeWidget {
         this._keySignature = keySignature;
         const key = this._getKeySignature();
         this._pitch = Array.isArray(key) ? key[0] : String(key).split(" ")[0];
+        if (this._modeLabelCell) {
+            const mode = this._findModeNameForPattern(this._calculateMode());
+            this._updateModeDisplay(mode ? this._pitch + " " + _(mode) : "");
+        }
     }
 
     _getKeySignature() {

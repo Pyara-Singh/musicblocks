@@ -152,7 +152,7 @@ function setupWidgetBlocks(activity) {
      *
      * @param {object} logo - The logo object.
      * @param {number} run - The run generation recorded when the load started.
-     * @param {number} turtle - Requesting turtle, when resuming a flow.
+     * @param {object} turtle - Requesting turtle, when resuming a flow.
      * @param {number} generation - That turtle's generation when loading started.
      * @returns {boolean} True if that run is still playing.
      */
@@ -160,7 +160,9 @@ function setupWidgetBlocks(activity) {
         return (
             run === logo.runGeneration &&
             !logo.stopTurtle &&
-            (turtle === undefined || logo.turtles.ithTurtle(turtle).runGeneration === generation)
+            !turtle.inTrash &&
+            turtle.runGeneration === generation &&
+            logo.turtles.turtleList.includes(turtle)
         );
     }
 
@@ -194,11 +196,12 @@ function setupWidgetBlocks(activity) {
             return null;
         }
 
+        const requester = logo.turtles.ithTurtle(turtle);
         (_widgetRequests[widgetKey] ??= []).push({
             run: logo.runGeneration,
-            turtle,
-            generation: logo.turtles.ithTurtle(turtle).runGeneration,
-            resume: () => logo.runFromBlockNow(logo, turtle, blk, true, receivedArg),
+            turtle: requester,
+            generation: requester.runGeneration,
+            resume: index => logo.runFromBlockNow(logo, index, blk, true, receivedArg),
             temperamentGeneration: logo.temperamentGeneration
         });
         const usesCurrentTuning = request =>
@@ -213,8 +216,7 @@ function setupWidgetBlocks(activity) {
                     for (const request of _takeWidgetRequests(widgetKey)) {
                         if (!_isCurrentRun(logo, request.run, request.turtle, request.generation))
                             continue;
-                        if (usesCurrentTuning(request)) request.resume();
-                        else logo._finishTurtle(logo, request.turtle, 0, true);
+                        request.resume(logo.turtles.turtleList.indexOf(request.turtle));
                     }
                 },
                 () => {
@@ -227,7 +229,12 @@ function setupWidgetBlocks(activity) {
                         _widgetLoadFailed();
                     } else {
                         for (const request of current) {
-                            logo._finishTurtle(logo, request.turtle, 0, true);
+                            logo._finishTurtle(
+                                logo,
+                                logo.turtles.turtleList.indexOf(request.turtle),
+                                0,
+                                true
+                            );
                         }
                     }
                 }
@@ -264,10 +271,11 @@ function setupWidgetBlocks(activity) {
         onCancel
     ) {
         const run = logo.runGeneration;
-        const generation = logo.turtles.ithTurtle(turtle).runGeneration;
+        const requester = logo.turtles.ithTurtle(turtle);
+        const generation = requester.runGeneration;
         const currentOwner = () => _widgetCollectionOwners.get(logo)?.[widgetKey] === owner;
         const canOpen = () =>
-            _isCurrentRun(logo, run, turtle, generation) && (owner.canOpen?.() ?? true);
+            _isCurrentRun(logo, run, requester, generation) && (owner.canOpen?.() ?? true);
         _lazyRequire(
             modules,
             () => {
@@ -278,7 +286,7 @@ function setupWidgetBlocks(activity) {
                     return;
                 }
                 try {
-                    logo[widgetKey] = factory();
+                    logo[widgetKey] = factory(logo.turtles.turtleList.indexOf(requester));
                     onReady?.();
                 } catch (e) {
                     onError?.(e);
@@ -880,7 +888,7 @@ function setupWidgetBlocks(activity) {
                             "widgets/meterwidget"
                         ]
                     ),
-                    () => new MeterWidget(activity, blk, turtle, meterBlock),
+                    index => new MeterWidget(activity, blk, index, meterBlock),
                     resetFlag,
                     resetFlag,
                     turtle,
@@ -1175,7 +1183,7 @@ function setupWidgetBlocks(activity) {
                         typeof ChordBuilderWidget !== "undefined" ? ChordBuilderWidget : null,
                         ["widgets/ChordBuilderAudio", "widgets/chordbuilder"]
                     ),
-                    () => new ChordBuilderWidget(activity, { turtle }),
+                    index => new ChordBuilderWidget(activity, { turtle: index }),
                     () => resetFlag(),
                     cleanupOnError,
                     turtle,

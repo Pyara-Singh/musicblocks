@@ -274,11 +274,12 @@ global.instrumentsEffects = {};
 global.instrumentsFilters = {};
 
 const createMockActivity = () => {
-    const turtleStore = {};
+    const turtleStore = [];
     return {
         blockTypes: [],
         blockInstances: {},
         turtles: {
+            turtleList: turtleStore,
             ithTurtle: jest.fn(t => {
                 if (!turtleStore[t]) {
                     turtleStore[t] = {
@@ -1071,15 +1072,23 @@ describe("setupWidgetBlocks", () => {
             expect(logo.runFromBlockNow).toHaveBeenCalledWith(logo, 0, "tempBlk", true, "received");
         });
 
-        it("does not apply the old temperament after another turtle resets shared tuning", () => {
+        it("resumes a waiting temperament block after another turtle resets shared tuning", () => {
             logo.temperamentGeneration = 1;
             logo._finishTurtle = jest.fn();
             runTemperament("received");
             logo.temperamentGeneration++;
             loads[0].done();
 
-            expect(logo.runFromBlockNow).not.toHaveBeenCalled();
-            expect(logo._finishTurtle).toHaveBeenCalledWith(logo, 0, 0, true);
+            expect(logo.runFromBlockNow).toHaveBeenCalledWith(logo, 0, "tempBlk", true, "received");
+            expect(logo._finishTurtle).not.toHaveBeenCalled();
+        });
+
+        it("resumes a waiting block on its turtle's current index after removal", () => {
+            activity.turtles.ithTurtle(0);
+            getBlock("temperament").flow([0, "childBlk"], logo, 1, "tempBlk", "received");
+            activity.turtles.turtleList.splice(0, 1);
+            loads[0].done();
+            expect(logo.runFromBlockNow).toHaveBeenCalledWith(logo, 0, "tempBlk", true, "received");
         });
 
         it("reports a failed load once, stops the run and fetches again on the next try", () => {

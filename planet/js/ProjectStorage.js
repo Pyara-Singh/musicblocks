@@ -400,7 +400,36 @@ class ProjectStorage {
      * @returns {Array}
      */
     getCachedCommits(id) {
-        return this.data.Projects[id]?.cachedCommits || [];
+        const cached = this.data.Projects[id]?.cachedCommits;
+        return Array.isArray(cached) ? cached : [];
+    }
+
+    async setReplayInFlight(id, repo, key, draft, inFlight) {
+        return this._withStorageLock(async () => {
+            const library = await this.get(this.LocalStorageKey);
+            const project = library?.Projects?.[id];
+            const local = this.data.Projects[id];
+            const saved = Array.isArray(project?.commitDrafts)
+                ? project.commitDrafts.find(item => item?.id === draft.id)
+                : null;
+            if (
+                !saved ||
+                saved.status !== "pending" ||
+                project.recoveredPendingOperations ||
+                project.GitRepoData?.repoName !== repo ||
+                project.GitRepoData?.hashedKey !== key ||
+                !local?.commitDrafts?.includes(draft) ||
+                JSON.stringify(saved) !== JSON.stringify(draft)
+            )
+                return false;
+            const wasCurrent = JSON.stringify(library) === this._loadedPrimary;
+            if (inFlight) saved.replayUnconfirmed = true;
+            else delete saved.replayUnconfirmed;
+            await this.set(this.LocalStorageKey, library, wasCurrent);
+            if (inFlight) draft.replayUnconfirmed = true;
+            else delete draft.replayUnconfirmed;
+            return true;
+        });
     }
 
     /**
@@ -433,6 +462,7 @@ class ProjectStorage {
         const draft = (project.commitDrafts || []).find(d => d.id === draftId);
         if (!draft) return;
         draft.status = status;
+        if (status === "synced") delete draft.replayUnconfirmed;
         if (sha) draft.sha = sha;
         if (flags?.replayUnconfirmed) draft.replayUnconfirmed = true;
         try {
@@ -455,6 +485,7 @@ class ProjectStorage {
                 const savedDraft = latest?.commitDrafts?.find(item => item?.id === draftId);
                 if (savedDraft?.status !== "pending") return;
                 savedDraft.status = status;
+                if (status === "synced") delete savedDraft.replayUnconfirmed;
                 if (sha) savedDraft.sha = sha;
                 if (flags?.replayUnconfirmed) savedDraft.replayUnconfirmed = true;
                 await this.set(this.LocalStorageKey, library, false);
@@ -737,6 +768,12 @@ class ProjectStorage {
                                 });
                             } else if (project.commitDrafts !== undefined) {
                                 project.commitDrafts = [];
+                            }
+                            if (
+                                project.cachedCommits !== undefined &&
+                                !Array.isArray(project.cachedCommits)
+                            ) {
+                                project.cachedCommits = [];
                             }
                             if (
                                 project.pendingRepoCreation?.status === "pending" &&

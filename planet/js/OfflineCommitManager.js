@@ -225,11 +225,11 @@ class OfflineCommitManager {
         const project = this.storage.data?.Projects?.[projectId];
         if (!project || project.recoveredPendingOperations) return null;
         if (project.pendingRepoCreation?.creationUnconfirmed) return project.pendingRepoCreation;
-        return (
-            project.commitDrafts?.find(
-                draft => draft.status === "pending" && draft.replayUnconfirmed
-            ) || null
-        );
+        return Array.isArray(project.commitDrafts)
+            ? project.commitDrafts.find(
+                  draft => draft?.status === "pending" && draft.replayUnconfirmed
+              ) || null
+            : null;
     }
 
     async resolveUnconfirmedOperation(projectId, expected, resolution) {
@@ -639,6 +639,12 @@ class OfflineCommitManager {
                 if (draft.replayUnconfirmed) {
                     return { success: false, synced: syncedCount, error: "EDIT_UNCONFIRMED" };
                 }
+                if (
+                    this.storage.setReplayInFlight &&
+                    !(await this.storage.setReplayInFlight(projectId, repo, key, draft, true))
+                ) {
+                    return { success: false, synced: syncedCount, error: "project_changed" };
+                }
                 const result = await new Promise(resolve => {
                     this.server.editProject(repo, key, draft.data, draft.message, resolve, true);
                 });
@@ -649,6 +655,8 @@ class OfflineCommitManager {
                     });
                 }
                 if (!result || !result.success) {
+                    if (result?.error !== "EDIT_UNCONFIRMED")
+                        await this.storage.setReplayInFlight?.(projectId, repo, key, draft, false);
                     console.warn(
                         `[OfflineCommitManager] Sync failed on draft ${draft.id}:`,
                         result?.error

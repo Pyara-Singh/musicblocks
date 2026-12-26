@@ -352,7 +352,14 @@ class GitDropdownUI {
         const itemCommit = document.getElementById("git-item-commit");
         const itemHistory = document.getElementById("git-item-history");
 
-        if (itemCreate) itemCreate.style.display = hasRepo ? "none" : "list-item";
+        const project = this._getRecoverableProject();
+        const pending = project?.pendingRepoCreation;
+        const canRecover =
+            (pending?.creationUnconfirmed && !pending.confirmedRepository) ||
+            project?.commitDrafts?.some(
+                draft => draft.status === "pending" && draft.replayUnconfirmed
+            );
+        if (itemCreate) itemCreate.style.display = hasRepo && !canRecover ? "none" : "list-item";
         if (itemCommit) itemCommit.style.display = hasRepo ? "list-item" : "none";
         if (itemHistory) itemHistory.style.display = hasRepo ? "list-item" : "none";
 
@@ -447,7 +454,8 @@ class GitDropdownUI {
     async _showCreateFlow() {
         const projectId = this._getProjectGitData()?.projectId;
         const manager = this.activity?.planet?.planet?.OfflineCommitManager;
-        const pending = manager?.storage?.data?.Projects?.[projectId]?.pendingRepoCreation;
+        const project = this._getRecoverableProject();
+        const pending = project?.pendingRepoCreation;
         if (pending?.creationUnconfirmed && !pending.confirmedRepository) {
             const decision = await window.MBDialog.prompt({
                 title: _("Finish tracking this project"),
@@ -463,6 +471,31 @@ class GitDropdownUI {
                 await manager.replaceUnconfirmedCreation(projectId, pending, decision.trim());
             } catch (error) {
                 console.error("[GitDropdownUI] Could not restart repository setup:", error);
+                this._showToast(_("Could not save your project. Please try again."), "error");
+            }
+            return;
+        }
+        const draft = project?.commitDrafts?.find(
+            item => item.status === "pending" && item.replayUnconfirmed
+        );
+        if (draft) {
+            const answer = await window.MBDialog.prompt({
+                title: _("Resolve an unconfirmed save"),
+                message: _(
+                    "Check the project's online history first. Enter retry to upload the local draft again, or synced if the online history already contains the save."
+                ),
+                okText: _("Apply"),
+                cancelText: _("Cancel")
+            });
+            if (answer === null || !this._isOpenProject(projectId)) return;
+            const resolution = answer.trim().toLowerCase();
+            try {
+                if (!(await manager.resolveUnconfirmedEdit(projectId, draft, resolution))) {
+                    this._showToast(_("Enter retry or synced to resolve the save."), "info");
+                }
+                this._syncMenuState();
+            } catch (error) {
+                console.error("[GitDropdownUI] Could not resolve the unconfirmed save:", error);
                 this._showToast(_("Could not save your project. Please try again."), "error");
             }
             return;
@@ -742,6 +775,12 @@ class GitDropdownUI {
         }
     }
 
+    _getRecoverableProject() {
+        const manager = this.activity?.planet?.planet?.OfflineCommitManager;
+        const projectId = this._getProjectGitData()?.projectId;
+        return manager?.storage?.data?.Projects?.[projectId];
+    }
+
     async _showCommitFlow() {
         const repoName = this._getRepoName();
         if (!repoName) {
@@ -807,6 +846,10 @@ class GitDropdownUI {
             );
             if (result?.error === "SAVE_SUPERSEDED") {
                 this._showToast(_("A newer moment is already saved locally."), "info");
+                return false;
+            }
+            if (result?.error === "PROJECT_MISSING") {
+                this._showToast(_("The project is no longer available to save."), "error");
                 return false;
             }
             return result;

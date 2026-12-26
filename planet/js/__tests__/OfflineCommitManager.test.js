@@ -570,6 +570,16 @@ describe("OfflineCommitManager", () => {
                 error: "EDIT_UNCONFIRMED"
             });
             expect(server.editProject).toHaveBeenCalledTimes(1);
+            const draft = storage.data.Projects.p1.commitDrafts[0];
+            storage.save.mockRejectedValueOnce(new Error("quota"));
+            await expect(manager.resolveUnconfirmedEdit("p1", draft, "synced")).rejects.toThrow(
+                "quota"
+            );
+            expect(draft.replayUnconfirmed).toBe(true);
+            await expect(manager.resolveUnconfirmedEdit("p1", draft, "synced")).resolves.toBe(true);
+            expect(draft.status).toBe("synced");
+            expect(draft.replayUnconfirmed).toBeUndefined();
+            expect(server.editProject).toHaveBeenCalledTimes(1);
         });
 
         test("stops submitting the remaining batch after the project is deleted", async () => {

@@ -392,7 +392,7 @@ class Publisher {
                         success: false,
                         error: projectEntry.pendingRepoCreation.creationUnconfirmed
                             ? _(
-                                  "Open Track My Project to recover the unconfirmed repository setup."
+                                  "Open Track my project to recover the unconfirmed repository setup."
                               )
                             : _(
                                   "Wait for this project's repository setup to finish before publishing."

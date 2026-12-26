@@ -246,6 +246,31 @@ class OfflineCommitManager {
         return replacement;
     }
 
+    async resolveUnconfirmedEdit(projectId, draft, resolution) {
+        if (resolution !== "retry" && resolution !== "synced") return false;
+        const changed = await this._queueProjectOperation(projectId, async () => {
+            const project = this.storage.data?.Projects?.[projectId];
+            if (
+                !project?.commitDrafts?.includes(draft) ||
+                draft.status !== "pending" ||
+                !draft.replayUnconfirmed
+            )
+                return false;
+            delete draft.replayUnconfirmed;
+            if (resolution === "synced") draft.status = "synced";
+            try {
+                await this.storage.save();
+            } catch (error) {
+                draft.replayUnconfirmed = true;
+                draft.status = "pending";
+                throw error;
+            }
+            return true;
+        });
+        if (changed) await this.triggerSync();
+        return changed;
+    }
+
     /**
      * Creates the GitHub repo for a project that was started offline.
      * Uses the first offline draft as the initial commit data.
@@ -597,7 +622,7 @@ class OfflineCommitManager {
             };
             if (await superseded()) return { error: "SAVE_SUPERSEDED" };
             const project = this.storage.data?.Projects?.[projectId];
-            if (!project) return saveOffline();
+            if (!project) return { error: "PROJECT_MISSING" };
             const binding = project.GitRepoData;
             if (key && binding?.repoName && binding.repoName !== repoName) return false;
             const repo = binding?.repoName || repoName;

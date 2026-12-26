@@ -2483,6 +2483,7 @@ class Logo {
 
         this.stopTurtle = false;
         if (startHere === null || startHere === undefined) this.runGeneration += 1;
+        this.widgetRunGeneration = (this.widgetRunGeneration || 0) + 1;
 
         this._syncCounter = 0;
         this._resetExportSteps();
@@ -2637,7 +2638,14 @@ class Logo {
         this.inMusicKeyboard = false;
         this.inTimbre = false;
         this.inSample = false;
-        this.inTempo = false;
+        if (
+            targetTurtle === null ||
+            !this.tempoCollectionTurtle ||
+            this.tempoCollectionTurtle === this.turtles.ithTurtle(targetTurtle)
+        ) {
+            this.inTempo = false;
+            this.tempoCollectionTurtle = null;
+        }
         this.inPitchSlider = false;
         this.inPitchStaircase = false;
         this.inReflectionMatrix = false;
@@ -2651,8 +2659,7 @@ class Logo {
         this.inArpeggio = false;
         this.arpeggioTurtle = null;
         this.inRhythmRuler = false;
-        this.inTempo = false;
-        this.insideModeWidget = false;
+        this.insideModeWidget = this.modeWidgetCollection !== null;
         this.insideMeterWidget = false;
         this.insideTemperament = false;
         this.rhythmRulerMeasure = null;
@@ -4062,13 +4069,7 @@ class Logo {
             running.length > 0 &&
             running.every(turtle => {
                 const request = turtle._inputRequest;
-                return (
-                    request &&
-                    request.runGeneration === turtle.runGeneration &&
-                    !request.continuation &&
-                    !turtle.queue?.length &&
-                    !turtle._inputHandlerContext?.continuation
-                );
+                return request && request.runGeneration === turtle.runGeneration;
             })
         ) {
             this.deps.utils.doStopVideoCam?.(this.cameraID, this.setCameraID);

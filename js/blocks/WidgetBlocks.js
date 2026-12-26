@@ -200,6 +200,7 @@ function setupWidgetBlocks(activity) {
         const handlerContext = requester._inputHandlerContext;
         (_widgetRequests[widgetKey] ??= []).push({
             run: logo.runGeneration,
+            widgetRun: logo.widgetRunGeneration,
             turtle: requester,
             generation: requester.runGeneration,
             resume: index => {
@@ -238,7 +239,13 @@ function setupWidgetBlocks(activity) {
                     const current = _takeWidgetRequests(widgetKey).filter(request =>
                         _isCurrentRun(logo, request.run, request.turtle, request.generation)
                     );
-                    if (current.some(usesCurrentTuning)) {
+                    if (
+                        current.some(
+                            request =>
+                                usesCurrentTuning(request) &&
+                                request.widgetRun === logo.widgetRunGeneration
+                        )
+                    ) {
                         logo.doStopTurtles();
                         _widgetLoadFailed();
                     } else {
@@ -1056,7 +1063,10 @@ function setupWidgetBlocks(activity) {
             const owner = _claimWidgetCollection(logo, "modeWidget");
             const tur = logo.turtles.ithTurtle(turtle);
             const collection = { turtle, generation: tur.runGeneration, block: null };
-            const temperamentGeneration = logo.temperamentGeneration;
+            const { inTemperament, startingPitch } = logo.synth;
+            const tuningMatches = () =>
+                logo.synth.inTemperament === inTemperament &&
+                logo.synth.startingPitch === startingPitch;
             logo.modeWidgetCollection = collection;
 
             const listenerName = "_modewidget_" + turtle + "_" + blk;
@@ -1069,10 +1079,7 @@ function setupWidgetBlocks(activity) {
 
             const __listener = () => {
                 if (logo.modeWidgetCollection !== collection) return;
-                if (
-                    tur.runGeneration !== collection.generation ||
-                    logo.temperamentGeneration !== temperamentGeneration
-                ) {
+                if (tur.runGeneration !== collection.generation || !tuningMatches()) {
                     resetFlag();
                     return;
                 }
@@ -1094,10 +1101,7 @@ function setupWidgetBlocks(activity) {
                 }
                 // Tuning is shared by the interpreter. A late widget must not adopt
                 // a replacement run's tuning or restore the old tuning over it.
-                const temperament = logo.synth.inTemperament;
-                owner.canOpen = () =>
-                    logo.temperamentGeneration === temperamentGeneration &&
-                    logo.synth.inTemperament === temperament;
+                owner.canOpen = tuningMatches;
                 _lazyLoadWidget(
                     logo,
                     "modeWidget",
@@ -1289,6 +1293,8 @@ function setupWidgetBlocks(activity) {
             if (interruption) return interruption;
 
             logo.inTempo = true;
+            const owner = _claimWidgetCollection(logo, "tempo");
+            logo.tempoCollectionTurtle = activity.turtles.ithTurtle(turtle);
             logo.tempo.BPMBlocks = [];
             logo.tempo.BPMs = [];
             logo.tempo.BPMTurtles = [];
@@ -1298,8 +1304,10 @@ function setupWidgetBlocks(activity) {
             logo.setDispatchBlock(blk, turtle, listenerName);
 
             const __listener = () => {
+                if (!logo.inTempo || _widgetCollectionOwners.get(logo)?.tempo !== owner) return;
                 logo.tempo.init(activity);
                 logo.inTempo = false;
+                logo.tempoCollectionTurtle = null;
             };
 
             logo.setTurtleListener(turtle, listenerName, __listener);

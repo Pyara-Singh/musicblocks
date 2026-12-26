@@ -1275,10 +1275,20 @@ describe("setupWidgetBlocks", () => {
 
             it("discards a Custom Mode collection interrupted by a tuning reset", () => {
                 getBlock("modewidget").flow(["childBlk"], logo, 1, "modeBlk");
-                logo.temperamentGeneration = 1;
+                logo.synth.inTemperament = "just intonation";
                 logo.setTurtleListener.mock.calls[0][2]();
                 expect(loads).toHaveLength(0);
                 expect(logo.insideModeWidget).toBe(false);
+            });
+
+            it("preserves Custom Mode when a different turtle restarts in the same tuning", () => {
+                getBlock("modewidget").flow(["childBlk"], logo, 1, "modeBlk");
+                logo.temperamentGeneration = 1;
+                activity.turtles.ithTurtle(0).runGeneration++;
+                logo.setTurtleListener.mock.calls[0][2]();
+                logo.temperamentGeneration++;
+                loads[0].done();
+                expect(logo.modeWidget).toBeInstanceOf(ModeWidget);
             });
 
             it("does not open an Oscilloscope after a refresh ended collection", () => {

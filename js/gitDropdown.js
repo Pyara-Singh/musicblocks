@@ -2244,11 +2244,10 @@ class GitDropdownUI {
                 return;
             }
             this.activity.sendAllToTrash(false, true);
-            await this._loadRestoredBlocks(parsedProjectData, interacted => {
+            await this._loadRestoredBlocks(parsedProjectData, () => {
                 if (!this._isOpenProject(snapshot.projectId)) return;
 
-                if (interacted) this._setLastSavedHash("restore-interrupted");
-                else this.onSaveLocally();
+                this.onSaveLocally();
 
                 if (draftId) {
                     // Pending offline draft — track by draftId, clear any SHA
@@ -2282,11 +2281,11 @@ class GitDropdownUI {
     _loadRestoredBlocks(data, onLoaded) {
         return new Promise((resolve, reject) => {
             let token;
-            let interacted = false;
-            const noteInteraction = () => {
-                interacted = true;
-            };
-            const editingEvents = ["pointerdown", "keydown", "input", "drop"];
+            const editor = document.getElementById("canvasHolder");
+            const wasInert = editor?.inert;
+            const keyboardWasEnabled = this.activity.keyboardEnableFlag;
+            if (editor) editor.inert = true;
+            this.activity.keyboardEnableFlag = false;
             // Empty projects can finish before loadNewBlocks returns its token.
             const earlyResults = new Map();
             const settle = (completedToken, error) => {
@@ -2301,7 +2300,7 @@ class GitDropdownUI {
                     return;
                 }
                 try {
-                    onLoaded(interacted);
+                    onLoaded();
                     resolve();
                 } catch (error) {
                     reject(error);
@@ -2311,15 +2310,13 @@ class GitDropdownUI {
             const onFailed = result =>
                 settle(result.token, result.error || new Error("Could not load restored blocks"));
             const cleanup = () => {
-                for (const event of editingEvents)
-                    document.removeEventListener(event, noteInteraction, true);
+                if (editor) editor.inert = wasInert;
+                this.activity.keyboardEnableFlag = keyboardWasEnabled;
                 pubsub.off("finishedLoading", onFinished);
                 pubsub.off("loadFailed", onFailed);
             };
             pubsub.on("finishedLoading", onFinished);
             pubsub.on("loadFailed", onFailed);
-            for (const event of editingEvents)
-                document.addEventListener(event, noteInteraction, true);
             try {
                 token = this.activity.blocks.loadNewBlocks(data);
                 if (earlyResults.has(token)) settle(token, earlyResults.get(token));

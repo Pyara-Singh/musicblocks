@@ -1520,6 +1520,12 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
             "updates revision state only for the completed restore (%s)",
             async outcome => {
                 mockActivity.blocks.loadNewBlocks.mockReturnValue(7);
+                const editor = { inert: false };
+                const originalGet = document.getElementById.getMockImplementation();
+                document.getElementById.mockImplementation(id =>
+                    id === "canvasHolder" ? editor : originalGet(id)
+                );
+                mockActivity.keyboardEnableFlag = true;
                 let projectId = "p1";
                 jest.spyOn(gitDropdown, "_getProjectGitData").mockImplementation(() => ({
                     projectId
@@ -1529,6 +1535,8 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
                 localStorage.setItem(key, "old");
                 const toast = jest.spyOn(gitDropdown, "_showToast");
                 const restore = gitDropdown._restoreCommit({ sha: "new", projectData: [] }, "New");
+                expect(editor.inert).toBe(true);
+                expect(mockActivity.keyboardEnableFlag).toBe(false);
                 global.pubsub.emit("finishedLoading", { token: 6 });
                 expect(localStorage.getItem(key)).toBe("old");
                 expect(saved).not.toHaveBeenCalled();
@@ -1541,6 +1549,8 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
                     error: new Error("load aborted")
                 });
                 await restore;
+                expect(editor.inert).toBe(false);
+                expect(mockActivity.keyboardEnableFlag).toBe(true);
                 if (outcome === "finishedLoading") {
                     expect(saved).toHaveBeenCalledTimes(1);
                     expect(gitDropdown._getLastSavedHash()).toBe(gitDropdown._simpleHash("[]"));

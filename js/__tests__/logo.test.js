@@ -2913,6 +2913,11 @@ describe("Logo runLogoCommands", () => {
             expect(mockActivity.onStopTurtle).not.toHaveBeenCalled();
             expect(logo._cleanupAfterCompletion).not.toHaveBeenCalled();
             expect(logo.deps.utils.doStopVideoCam).toHaveBeenCalledWith(42, logo.setCameraID);
+            logo.deps.utils.doStopVideoCam.mockClear();
+            turtle0._inputWork = [{ blk: 2, flow: false, arg: null, independent: true }];
+            logo.setCameraID(43);
+            expect(logo.deps.utils.doStopVideoCam).toHaveBeenCalledWith(43, logo.setCameraID);
+            turtle0._inputWork = [];
 
             logo.clearTurtleRun(0);
             jest.runAllTimers();

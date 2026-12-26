@@ -1226,10 +1226,12 @@ describe("setupWidgetBlocks", () => {
 
             it("keeps the editor bound to its original mode when reopening it", () => {
                 logo.modeWidget = {
+                    _modeBlock: 6,
                     setWorkspaceBinding: jest.fn(),
                     setKeySignature: jest.fn(),
                     widgetWindow: { show: jest.fn() }
                 };
+                logo.modeWidgetTurtle = activity.turtles.ithTurtle(1);
                 activity.turtles.ithTurtle(1).singer.keySignature = "E minor";
                 getBlock("modewidget").flow(["childBlk"], logo, 1, "modeBlk");
                 logo.modeWidgetCollection.block = 6;
@@ -1238,6 +1240,20 @@ describe("setupWidgetBlocks", () => {
                 expect(logo.modeWidget.setKeySignature).toHaveBeenCalledWith("E minor");
                 expect(logo.modeWidget.widgetWindow.show).toHaveBeenCalled();
                 expect(loads).toHaveLength(0);
+            });
+
+            it("does not adopt another turtle's key when it reopens the editor", () => {
+                logo.modeWidget = {
+                    _modeBlock: 6,
+                    setKeySignature: jest.fn(),
+                    widgetWindow: { show: jest.fn() }
+                };
+                logo.modeWidgetTurtle = activity.turtles.ithTurtle(0);
+                getBlock("modewidget").flow(["childBlk"], logo, 1, "modeBlk");
+                logo.modeWidgetCollection.block = 6;
+                logo.setTurtleListener.mock.calls[0][2]();
+                expect(logo.modeWidget.setKeySignature).not.toHaveBeenCalled();
+                expect(logo.modeWidget.widgetWindow.show).toHaveBeenCalled();
             });
 
             it("discards a Custom Mode collection interrupted by a tuning reset", () => {

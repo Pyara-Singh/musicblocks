@@ -1167,6 +1167,7 @@ class Logo {
      */
     setCameraID(id) {
         this.cameraID = id;
+        if (id !== null && id !== undefined) this._releaseVideoWhileWaitingForInput();
     }
 
     // ========= Action ===========================================================================
@@ -4066,7 +4067,6 @@ class Logo {
                     request.runGeneration === turtle.runGeneration &&
                     !request.continuation &&
                     !turtle.queue?.length &&
-                    !turtle._inputWork?.length &&
                     !turtle._inputHandlerContext?.continuation
                 );
             })

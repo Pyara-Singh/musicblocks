@@ -1071,7 +1071,9 @@ function setupWidgetBlocks(activity) {
                 // Re-show an already-open widget instead of building a second
                 // instance (duplicate toolbar buttons, overwritten handlers).
                 if (logo.modeWidget && logo.modeWidget !== "loading") {
-                    logo.modeWidget.setKeySignature(originalKeySignature);
+                    if (logo.modeWidgetTurtle === tur && logo.modeWidget._modeBlock === modeBlock) {
+                        logo.modeWidget.setKeySignature(originalKeySignature);
+                    }
                     logo.modeWidget.widgetWindow.show();
                     resetFlag();
                     return;
@@ -1088,7 +1090,16 @@ function setupWidgetBlocks(activity) {
                     _getWidgetDependencies(typeof ModeWidget !== "undefined" ? ModeWidget : null, [
                         "widgets/modewidget"
                     ]),
-                    () => new ModeWidget(activity, undefined, modeBlock, originalKeySignature),
+                    () => {
+                        const widget = new ModeWidget(
+                            activity,
+                            undefined,
+                            modeBlock,
+                            originalKeySignature
+                        );
+                        logo.modeWidgetTurtle = tur;
+                        return widget;
+                    },
                     undefined,
                     undefined,
                     turtle,

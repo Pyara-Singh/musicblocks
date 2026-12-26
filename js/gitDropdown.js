@@ -861,6 +861,9 @@ class GitDropdownUI {
             try {
                 this._showToast(_("Saving this moment…"), "info");
                 const send = async () => {
+                    if (!destinationMatches()) {
+                        return { success: false, error: "SAVE_REPOSITORY_CHANGED" };
+                    }
                     if (controller.signal.aborted) return { skipped: true };
                     timer = setTimeout(() => controller.abort(), this.RequestTimeout);
                     const res = await fetch(`${this._BASE_URL}/edit`, {
@@ -883,6 +886,7 @@ class GitDropdownUI {
                     repoName
                 );
                 if (!result.success) {
+                    if (result.error === "SAVE_REPOSITORY_CHANGED") return result;
                     if (result.error === "LOCAL_COPY_NOT_KEPT") {
                         this._showToast(
                             result.uncertain

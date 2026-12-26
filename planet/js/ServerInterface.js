@@ -1307,7 +1307,9 @@ class ServerInterface {
                             commitMessage,
                             saveOrder,
                             () => {
-                                if (!destinationMatches()) return { skipped: true };
+                                if (!destinationMatches()) {
+                                    return { success: false, error: "SAVE_REPOSITORY_CHANGED" };
+                                }
                                 return new Promise((resolve, reject) => {
                                     Promise.resolve(
                                         this.editProject(
@@ -1331,6 +1333,7 @@ class ServerInterface {
                     }
                     if (
                         result?.error === "LOCAL_COPY_NOT_KEPT" ||
+                        result?.error === "SAVE_REPOSITORY_CHANGED" ||
                         ([400, 401, 403, 404].includes(result?.status) && !result.uncertain)
                     )
                         return result;

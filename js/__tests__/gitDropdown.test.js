@@ -621,6 +621,26 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
             );
         });
 
+        test("does not send a PUT if the repository changes while the save intent is stored", async () => {
+            jest.spyOn(gitDropdown, "_isOffline").mockReturnValue(false);
+            const project = { GitRepoData: { repoName: "original" } };
+            useSaveQueue("p1", {
+                storage: { data: { Projects: { p1: project } } },
+                dispatchOnline: async (id, data, message, order, send) => {
+                    project.GitRepoData.repoName = "replacement";
+                    return send();
+                }
+            });
+            const toast = jest.spyOn(gitDropdown, "_showToast");
+
+            await expect(gitDropdown._doCommit("original", "key", "save")).resolves.toBe(false);
+            expect(global.fetch).not.toHaveBeenCalled();
+            expect(toast).toHaveBeenCalledWith(
+                "The project's repository changed. Reopen the project before saving.",
+                "error"
+            );
+        });
+
         test("waits for Planet's save queue and retains the captured project snapshot", async () => {
             jest.spyOn(gitDropdown, "_isOffline").mockReturnValue(false);
             jest.spyOn(gitDropdown, "_getProjectGitData").mockReturnValue({ projectId: "p1" });

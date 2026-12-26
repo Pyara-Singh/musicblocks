@@ -117,7 +117,9 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
                                     data: {
                                         type: "MB_OFFLINE_COMMIT_RESULT",
                                         requestId: msg.requestId,
-                                        success: true
+                                        success:
+                                            msg.type !== "MB_ONLINE_COMMIT" ||
+                                            Boolean(msg.projectId)
                                     },
                                     origin: window.location.origin
                                 })
@@ -1055,6 +1057,7 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
             "preserves successful saves when hash storage fails: offline=%s",
             async offline => {
                 jest.spyOn(gitDropdown, "_isOffline").mockReturnValue(offline);
+                jest.spyOn(gitDropdown, "_getProjectGitData").mockReturnValue({ projectId: "p1" });
                 global.fetch.mockResolvedValue({
                     ok: true,
                     json: async () => ({ message: "Project updated successfully" })
@@ -1267,11 +1270,13 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
 
         test("hands online saves to Planet when its manager is unavailable directly", async () => {
             jest.spyOn(gitDropdown, "_isOffline").mockReturnValue(false);
+            jest.spyOn(gitDropdown, "_getProjectGitData").mockReturnValue({ projectId: "p1" });
             const saved = await gitDropdown._doCommit("my-repo", "my-key", "Startup");
 
             expect(mockIframe.contentWindow.postMessage).toHaveBeenCalledWith(
                 expect.objectContaining({
                     type: "MB_ONLINE_COMMIT",
+                    projectId: "p1",
                     commitMessage: "Startup",
                     repoName: "my-repo",
                     thumbnail: "data:image/png;base64,abc"

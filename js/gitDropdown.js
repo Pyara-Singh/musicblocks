@@ -1178,7 +1178,11 @@ class GitDropdownUI {
                       )
                     : server
                       ? _("Could not save the draft locally. Please try again.")
-                      : _("Offline save timed out — please try again."),
+                      : onlineBridge
+                        ? _(
+                              "Planet has not confirmed the save yet. Check the project's history before saving again."
+                          )
+                        : _("Offline save timed out — please try again."),
                 "error"
             );
         }
@@ -2240,10 +2244,11 @@ class GitDropdownUI {
                 return;
             }
             this.activity.sendAllToTrash(false, true);
-            await this._loadRestoredBlocks(parsedProjectData, () => {
+            await this._loadRestoredBlocks(parsedProjectData, interacted => {
                 if (!this._isOpenProject(snapshot.projectId)) return;
 
-                this.onSaveLocally();
+                if (interacted) this._setLastSavedHash("restore-interrupted");
+                else this.onSaveLocally();
 
                 if (draftId) {
                     // Pending offline draft — track by draftId, clear any SHA
@@ -2277,6 +2282,11 @@ class GitDropdownUI {
     _loadRestoredBlocks(data, onLoaded) {
         return new Promise((resolve, reject) => {
             let token;
+            let interacted = false;
+            const noteInteraction = () => {
+                interacted = true;
+            };
+            const editingEvents = ["pointerdown", "keydown", "input", "drop"];
             // Empty projects can finish before loadNewBlocks returns its token.
             const earlyResults = new Map();
             const settle = (completedToken, error) => {
@@ -2291,7 +2301,7 @@ class GitDropdownUI {
                     return;
                 }
                 try {
-                    onLoaded();
+                    onLoaded(interacted);
                     resolve();
                 } catch (error) {
                     reject(error);
@@ -2301,11 +2311,15 @@ class GitDropdownUI {
             const onFailed = result =>
                 settle(result.token, result.error || new Error("Could not load restored blocks"));
             const cleanup = () => {
+                for (const event of editingEvents)
+                    document.removeEventListener(event, noteInteraction, true);
                 pubsub.off("finishedLoading", onFinished);
                 pubsub.off("loadFailed", onFailed);
             };
             pubsub.on("finishedLoading", onFinished);
             pubsub.on("loadFailed", onFailed);
+            for (const event of editingEvents)
+                document.addEventListener(event, noteInteraction, true);
             try {
                 token = this.activity.blocks.loadNewBlocks(data);
                 if (earlyResults.has(token)) settle(token, earlyResults.get(token));

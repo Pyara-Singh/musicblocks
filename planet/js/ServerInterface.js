@@ -1193,7 +1193,8 @@ class ServerInterface {
         commitMessage,
         callback,
         forceOffline = false,
-        replayUnconfirmed = false
+        replayUnconfirmed = false,
+        capturedAt
     ) {
         const offline = forceOffline || !this.offlineManager?.isOnline;
 
@@ -1250,7 +1251,11 @@ class ServerInterface {
             projectId,
             projectData,
             commitMessage,
-            ...(replayUnconfirmed ? [true] : [])
+            ...(capturedAt !== undefined
+                ? [replayUnconfirmed, capturedAt]
+                : replayUnconfirmed
+                  ? [true]
+                  : [])
         );
 
         if (result.saved) {

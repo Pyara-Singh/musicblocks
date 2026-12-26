@@ -816,6 +816,7 @@ class GitDropdownUI {
         const projectId = this._getProjectGitData()?.projectId;
         const thumbnail = this._getThumbnail();
         const manager = this.activity?.planet?.planet?.OfflineCommitManager;
+        const capturedAt = manager?.reserveDraftTimestamp?.();
         const commit = (repo, key) =>
             this._commitSnapshot(
                 repo,
@@ -824,7 +825,8 @@ class GitDropdownUI {
                 projectId,
                 projectData,
                 thumbnail,
-                exported
+                exported,
+                capturedAt
             );
         if (!manager || !projectId) return commit(repoName, hashedKey);
 
@@ -841,7 +843,9 @@ class GitDropdownUI {
                         projectData,
                         commitMessage,
                         projectId,
-                        exported
+                        exported,
+                        false,
+                        capturedAt
                     )
             );
             if (result?.error === "SAVE_SUPERSEDED") {
@@ -867,7 +871,8 @@ class GitDropdownUI {
         projectId,
         projectData,
         thumbnail,
-        exported
+        exported,
+        capturedAt
     ) {
         // ── Step 1: instant offline check ────────────────────────────────────
         // navigator.onLine is updated synchronously by the browser when the
@@ -880,7 +885,9 @@ class GitDropdownUI {
                 projectData,
                 commitMessage,
                 projectId,
-                exported
+                exported,
+                false,
+                capturedAt
             );
         }
 
@@ -939,7 +946,8 @@ class GitDropdownUI {
                     commitMessage,
                     projectId,
                     exported,
-                    true
+                    true,
+                    capturedAt
                 );
             }
 
@@ -961,7 +969,9 @@ class GitDropdownUI {
                     projectData,
                     commitMessage,
                     projectId,
-                    exported
+                    exported,
+                    false,
+                    capturedAt
                 );
             } else {
                 // Server-side error (4xx/5xx that wasn't caught above, or unexpected)
@@ -995,7 +1005,8 @@ class GitDropdownUI {
         commitMessage,
         projectId,
         exported,
-        replayUnconfirmed = false
+        replayUnconfirmed = false,
+        capturedAt
     ) {
         this._showToast(_("Saving offline draft…"), "info");
 
@@ -1016,7 +1027,8 @@ class GitDropdownUI {
                 hashedKey,
                 projectData,
                 commitMessage,
-                ...(replayUnconfirmed ? { replayUnconfirmed: true } : {})
+                ...(replayUnconfirmed ? { replayUnconfirmed: true } : {}),
+                ...(capturedAt === undefined ? {} : { capturedAt })
             },
             "*"
         );

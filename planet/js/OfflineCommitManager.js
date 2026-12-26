@@ -242,6 +242,14 @@ class OfflineCommitManager {
                     project.pendingRepoCreation = pending;
                     project.GitRepoData = previousBinding;
                     project.unconfirmedRepositories = previousRepositories;
+                    try {
+                        await this.storage.save();
+                    } catch (rollbackError) {
+                        console.error(
+                            "[OfflineCommitManager] Could not save recovery rollback:",
+                            rollbackError
+                        );
+                    }
                 }
                 throw error;
             }
@@ -272,6 +280,14 @@ class OfflineCommitManager {
                 draft.replayUnconfirmed = true;
                 draft.status = "pending";
                 delete draft.manuallyAcknowledged;
+                try {
+                    await this.storage.save();
+                } catch (rollbackError) {
+                    console.error(
+                        "[OfflineCommitManager] Could not save recovery rollback:",
+                        rollbackError
+                    );
+                }
                 throw error;
             }
             return true;
@@ -571,12 +587,20 @@ class OfflineCommitManager {
      * @param {string} message       commit message written by the student
      * @returns {Promise<{ saved: boolean, reason?: string }>}
      */
-    async saveDraft(projectId, data, message, replayUnconfirmed = false) {
+    reserveDraftTimestamp() {
+        this._lastDraftTimestamp = Math.max(Date.now(), (this._lastDraftTimestamp || 0) + 1);
+        return this._lastDraftTimestamp;
+    }
+
+    async saveDraft(projectId, data, message, replayUnconfirmed = false, capturedAt) {
         const draft = {
             id: this._uuid(),
             message: message || "Offline save",
             data: data,
-            timestamp: Date.now(),
+            timestamp:
+                Number.isSafeInteger(capturedAt) && Number.isFinite(new Date(capturedAt).getTime())
+                    ? capturedAt
+                    : this.reserveDraftTimestamp(),
             status: "pending",
             sha: null,
             ...(replayUnconfirmed ? { replayUnconfirmed: true } : {})
@@ -793,9 +817,11 @@ class OfflineCommitManager {
      */
     getLocalHistory(projectId) {
         const hasPendingRepo = this._hasPendingRepo(projectId);
+        const cached = this.storage.getCachedCommits(projectId);
+        const matched = this.storage.matchSyncedDrafts?.(projectId, cached);
 
         const drafts = (this.storage.data?.Projects?.[projectId]?.commitDrafts || []).map(d => ({
-            sha: d.sha || null,
+            sha: d.sha || (d.manuallyAcknowledged && matched?.get(d)?.sha) || null,
             message: d.message,
             date: new Date(d.timestamp).toISOString(),
             status:
@@ -804,14 +830,14 @@ class OfflineCommitManager {
             projectData: d.data
         }));
 
-        const cached = this.storage.getCachedCommits(projectId).map(c => ({
+        const commits = cached.map(c => ({
             ...c,
             status: "synced"
         }));
 
         // Combine drafts and cached commits. De-duplicate by sha if both exist.
         const shaMap = new Map();
-        [...drafts, ...cached].forEach(item => {
+        [...drafts, ...commits].forEach(item => {
             const key = item.sha || item.draftId || item.date;
             if (!shaMap.has(key) || item.projectData) {
                 shaMap.set(key, item);

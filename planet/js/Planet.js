@@ -436,7 +436,8 @@ class Planet {
                     hashedKey,
                     projectData,
                     commitMessage,
-                    replayUnconfirmed
+                    replayUnconfirmed,
+                    capturedAt
                 } = e.data;
                 const id = projectId || this.ProjectStorage.getCurrentProjectID();
                 if (!id || !this.ServerInterface) {
@@ -467,7 +468,11 @@ class Planet {
                         }
                     },
                     true, // forceOffline = true
-                    ...(replayUnconfirmed === true ? [true] : [])
+                    ...(capturedAt !== undefined
+                        ? [replayUnconfirmed === true, capturedAt]
+                        : replayUnconfirmed === true
+                          ? [true]
+                          : [])
                 );
                 return;
             }

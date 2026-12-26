@@ -378,17 +378,20 @@ describe("ModeWidget", () => {
         global.keySignatureToMode.mockImplementation(signature =>
             signature === "D minor" ? ["D", "minor"] : ["C", "ionian"]
         );
-        const findMode = jest
-            .spyOn(ModeWidget.prototype, "_findModeNameForPattern")
-            .mockReturnValue("minor");
+        const minorPattern = [2, 1, 2, 2, 1, 2, 2];
+        const originalPattern = global.getModePattern.getMockImplementation();
+        global.getModePattern.mockImplementation(mode =>
+            mode === "minor" ? minorPattern : originalPattern(mode)
+        );
         try {
             const widget = new ModeWidget(mockActivity, undefined, 1, "D minor");
             expect(widget._pitch).toBe("D");
+            expect(widget._calculateMode()).toEqual(minorPattern);
             expect(key.value).toBe("D");
             expect(mode.value).toBe("minor");
             expect(global.keySignatureToMode).toHaveBeenCalledWith("D minor");
         } finally {
-            findMode.mockRestore();
+            global.getModePattern.mockImplementation(originalPattern);
             global.keySignatureToMode.mockReturnValue(["C", "ionian"]);
         }
     });

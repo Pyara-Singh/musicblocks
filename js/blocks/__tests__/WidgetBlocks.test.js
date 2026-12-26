@@ -1072,15 +1072,15 @@ describe("setupWidgetBlocks", () => {
             expect(logo.runFromBlockNow).toHaveBeenCalledWith(logo, 0, "tempBlk", true, "received");
         });
 
-        it("resumes a waiting temperament block after another turtle resets shared tuning", () => {
+        it("does not apply stale tuning after another turtle resets shared tuning", () => {
             logo.temperamentGeneration = 1;
             logo._finishTurtle = jest.fn();
             runTemperament("received");
             logo.temperamentGeneration++;
             loads[0].done();
 
-            expect(logo.runFromBlockNow).toHaveBeenCalledWith(logo, 0, "tempBlk", true, "received");
-            expect(logo._finishTurtle).not.toHaveBeenCalled();
+            expect(logo.runFromBlockNow).not.toHaveBeenCalled();
+            expect(logo._finishTurtle).toHaveBeenCalledWith(logo, 0, 0, true);
         });
 
         it("resumes a waiting block on its turtle's current index after removal", () => {
@@ -1089,6 +1089,23 @@ describe("setupWidgetBlocks", () => {
             activity.turtles.turtleList.splice(0, 1);
             loads[0].done();
             expect(logo.runFromBlockNow).toHaveBeenCalledWith(logo, 0, "tempBlk", true, "received");
+        });
+
+        it("lets the scheduler defer a widget resume while a different handler owns the turtle", () => {
+            const turtle = activity.turtles.ithTurtle(0);
+            logo.runFromBlock = jest.fn();
+            runTemperament("received");
+            turtle._inputHandlerContext = {};
+            loads[0].done();
+            expect(logo.runFromBlockNow).not.toHaveBeenCalled();
+            expect(logo.runFromBlock).toHaveBeenCalledWith(
+                logo,
+                0,
+                "tempBlk",
+                true,
+                "received",
+                expect.objectContaining({ blk: "tempBlk", handlerContext: undefined })
+            );
         });
 
         it("reports a failed load once, stops the run and fetches again on the next try", () => {

@@ -197,6 +197,13 @@ class MeterWidgetWindow {
      */
     _reset(meter) {
         this._stopPlayback();
+        if (
+            this._turtle &&
+            (this._turtle.inTrash || !this.activity.turtles.turtleList.includes(this._turtle))
+        ) {
+            this.activity.errorMsg(_("Run the Meter block again with an active mouse."));
+            return;
+        }
         const el = this._beatCountInput;
         const el2 = this._noteValueInput;
 

@@ -219,6 +219,7 @@ describe("MeterWidgetWindow", () => {
             const meter = widget._readMeterBlock();
             widget._makeInputs(meter);
             widget._turtle = { singer: {} };
+            widget.activity.turtles = { turtleList: [widget._turtle] };
             widget._reset(meter);
             expect(widget.activity.logo.runLogoCommands).toHaveBeenCalledWith(
                 7,

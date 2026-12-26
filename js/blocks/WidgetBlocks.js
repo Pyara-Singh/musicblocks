@@ -197,11 +197,23 @@ function setupWidgetBlocks(activity) {
         }
 
         const requester = logo.turtles.ithTurtle(turtle);
+        const handlerContext = requester._inputHandlerContext;
         (_widgetRequests[widgetKey] ??= []).push({
             run: logo.runGeneration,
             turtle: requester,
             generation: requester.runGeneration,
-            resume: index => logo.runFromBlockNow(logo, index, blk, true, receivedArg),
+            resume: index => {
+                if (requester._inputHandlerContext === handlerContext) {
+                    logo.runFromBlockNow(logo, index, blk, true, receivedArg);
+                } else {
+                    logo.runFromBlock(logo, index, blk, true, receivedArg, {
+                        blk,
+                        flow: true,
+                        arg: receivedArg,
+                        handlerContext
+                    });
+                }
+            },
             temperamentGeneration: logo.temperamentGeneration
         });
         const usesCurrentTuning = request =>
@@ -216,7 +228,9 @@ function setupWidgetBlocks(activity) {
                     for (const request of _takeWidgetRequests(widgetKey)) {
                         if (!_isCurrentRun(logo, request.run, request.turtle, request.generation))
                             continue;
-                        request.resume(logo.turtles.turtleList.indexOf(request.turtle));
+                        const index = logo.turtles.turtleList.indexOf(request.turtle);
+                        if (usesCurrentTuning(request)) request.resume(index);
+                        else logo._finishTurtle(logo, index, 0, true);
                     }
                 },
                 () => {

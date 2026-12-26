@@ -434,7 +434,7 @@ class OfflineCommitManager {
     async _replayProjects() {
         const currentLibrary =
             !this.storage.isCurrentLibrary || (await this.storage.isCurrentLibrary());
-        if (!currentLibrary && !this.storage.canReplayDraft) return;
+        if (!currentLibrary && !this.storage.getPersistedReplayState) return;
         try {
             const projects = this.storage.data?.Projects || {};
             let syncedCount = 0;
@@ -609,12 +609,21 @@ class OfflineCommitManager {
                 .sort((a, b) => a.timestamp - b.timestamp); // oldest first
 
             for (const draft of drafts) {
-                if (
-                    this.storage.isCurrentLibrary &&
-                    !(await this.storage.isCurrentLibrary()) &&
-                    !(await this.storage.canReplayDraft?.(projectId, repo, key, draft))
-                ) {
-                    return { success: false, synced: syncedCount, error: "project_changed" };
+                if (this.storage.isCurrentLibrary && !(await this.storage.isCurrentLibrary())) {
+                    const persisted = await this.storage.getPersistedReplayState?.(
+                        projectId,
+                        repo,
+                        key,
+                        draft
+                    );
+                    if (persisted?.status === "synced") {
+                        draft.status = "synced";
+                        if (persisted.sha) draft.sha = persisted.sha;
+                        continue;
+                    }
+                    if (!persisted) {
+                        return { success: false, synced: syncedCount, error: "project_changed" };
+                    }
                 }
                 const current = this.storage.data?.Projects?.[projectId];
                 if (

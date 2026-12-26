@@ -326,16 +326,28 @@ class ProjectStorage {
         });
     }
 
-    async canReplayDraft(id, repo, key, draft) {
+    async getPersistedReplayState(id, repo, key, draft) {
         const library = await this.get(this.LocalStorageKey);
         const project = library?.Projects?.[id];
-        return Boolean(
-            project &&
-            !project.recoveredPendingOperations &&
-            project.GitRepoData?.repoName === repo &&
-            project.GitRepoData?.hashedKey === key &&
-            project.commitDrafts?.some(saved => JSON.stringify(saved) === JSON.stringify(draft))
-        );
+        if (
+            !project ||
+            project.recoveredPendingOperations ||
+            project.GitRepoData?.repoName !== repo ||
+            project.GitRepoData?.hashedKey !== key ||
+            !Array.isArray(project.commitDrafts)
+        )
+            return null;
+        const saved = project.commitDrafts.find(item => item?.id === draft.id);
+        if (!saved || saved.replayUnconfirmed) return null;
+        if (JSON.stringify(saved) === JSON.stringify(draft)) return { status: "pending" };
+        if (
+            saved.status === "synced" &&
+            saved.timestamp === draft.timestamp &&
+            saved.message === draft.message &&
+            JSON.stringify(saved.data) === JSON.stringify(draft.data)
+        )
+            return { status: "synced", sha: saved.sha };
+        return null;
     }
 
     /**

@@ -261,6 +261,21 @@ describe("OfflineCommitManager", () => {
     });
 
     describe("Syncing Pending Commits", () => {
+        test("skips a draft another tab acknowledged and revalidates the next draft", async () => {
+            await manager.saveDraft("p1", "first", "older");
+            await manager.saveDraft("p1", "second", "newer");
+            storage.isCurrentLibrary = jest.fn().mockResolvedValue(false);
+            storage.getPersistedReplayState = jest
+                .fn()
+                .mockResolvedValueOnce({ status: "synced", sha: "first-sha" })
+                .mockResolvedValueOnce({ status: "pending" });
+            server.editProject.mockImplementation((repo, key, data, message, callback) =>
+                callback({ success: true })
+            );
+            await expect(manager.syncPending("p1")).resolves.toEqual({ success: true, synced: 1 });
+            expect(server.editProject).toHaveBeenCalledTimes(1);
+            expect(server.editProject.mock.calls[0][2]).toBe("second");
+        });
         test("persists the user's resolution before resuming an unconfirmed edit", async () => {
             await manager.saveDraft("p1", "draft", "save");
             const draft = storage.data.Projects.p1.commitDrafts[0];

@@ -227,16 +227,21 @@ class OfflineCommitManager {
 
             const repoName = this._buildRepoName(projectName);
             const previousBinding = project.GitRepoData;
+            const previousRepositories = project.unconfirmedRepositories;
             const next = { ...pending, projectName, repoName };
             delete next.creationUnconfirmed;
             project.pendingRepoCreation = next;
             project.GitRepoData = { ...previousBinding, repoName, hashedKey: "" };
+            project.unconfirmedRepositories = [
+                ...new Set([...(previousRepositories || []), pending.repoName])
+            ];
             try {
                 await this.storage.save();
             } catch (error) {
                 if (project.pendingRepoCreation === next) {
                     project.pendingRepoCreation = pending;
                     project.GitRepoData = previousBinding;
+                    project.unconfirmedRepositories = previousRepositories;
                 }
                 throw error;
             }
@@ -257,12 +262,16 @@ class OfflineCommitManager {
             )
                 return false;
             delete draft.replayUnconfirmed;
-            if (resolution === "synced") draft.status = "synced";
+            if (resolution === "synced") {
+                draft.status = "synced";
+                draft.manuallyAcknowledged = true;
+            }
             try {
                 await this.storage.save();
             } catch (error) {
                 draft.replayUnconfirmed = true;
                 draft.status = "pending";
+                delete draft.manuallyAcknowledged;
                 throw error;
             }
             return true;
@@ -283,7 +292,23 @@ class OfflineCommitManager {
     async _createPendingRepo(projectId, pendingCreation) {
         if (this.storage.data?.Projects?.[projectId]?.pendingRepoCreation !== pendingCreation)
             return { success: false, synced: 0 };
-        if (pendingCreation.creationUnconfirmed && !pendingCreation.confirmedRepository) {
+        const receiptKey = JSON.stringify([
+            "mbGitCreateReceipt",
+            projectId,
+            pendingCreation.repoName
+        ]);
+        let receipt;
+        try {
+            const saved = JSON.parse(localStorage.getItem(receiptKey));
+            if (saved?.repository && saved.key) receipt = saved;
+        } catch (_) {
+            // The project record may still contain the confirmation.
+        }
+        if (
+            pendingCreation.creationUnconfirmed &&
+            !pendingCreation.confirmedRepository &&
+            !receipt
+        ) {
             return { success: false, synced: 0, error: "CREATE_UNCONFIRMED" };
         }
         // Sort drafts oldest-first; the first draft's data becomes the initial commit
@@ -311,6 +336,7 @@ class OfflineCommitManager {
 
         const result =
             pendingCreation.confirmedRepository ||
+            receipt ||
             (await new Promise(resolve => {
                 Promise.resolve(this.server.addProject(payload, resolve, false, true)).catch(() =>
                     resolve({ success: false, error: "CREATE_UNCONFIRMED" })
@@ -348,6 +374,12 @@ class OfflineCommitManager {
             repository: actualRepoName,
             key: realKey
         };
+        this.server.saveKey?.(actualRepoName, realKey);
+        try {
+            localStorage.setItem(receiptKey, JSON.stringify(pendingCreation.confirmedRepository));
+        } catch (_) {
+            // The library remains the primary store for the confirmation.
+        }
         await this.storage.save();
 
         if (!stillPending()) return { success: false, synced: 0 };
@@ -373,7 +405,11 @@ class OfflineCommitManager {
         if (!stillPending()) return { success: false, synced: 0 };
         await this.storage.clearPendingRepoCreation(projectId);
         if (!this.storage.data?.Projects?.[projectId]) return { success: false, synced: 0 };
-        this.server.saveKey?.(actualRepoName, realKey);
+        try {
+            localStorage.removeItem(receiptKey);
+        } catch (_) {
+            /* best effort */
+        }
 
         // All drafts (including the first) are pushed as proper named commits
         // via syncPending — do NOT mark any draft as synced here.
@@ -535,14 +571,15 @@ class OfflineCommitManager {
      * @param {string} message       commit message written by the student
      * @returns {Promise<{ saved: boolean, reason?: string }>}
      */
-    async saveDraft(projectId, data, message) {
+    async saveDraft(projectId, data, message, replayUnconfirmed = false) {
         const draft = {
             id: this._uuid(),
             message: message || "Offline save",
             data: data,
             timestamp: Date.now(),
             status: "pending",
-            sha: null
+            sha: null,
+            ...(replayUnconfirmed ? { replayUnconfirmed: true } : {})
         };
 
         const saved = await this.storage.addCommitDraft(projectId, draft);

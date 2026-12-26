@@ -932,13 +932,15 @@ class GitDropdownUI {
         } catch (e) {
             window.removeEventListener("offline", abortOnOffline);
             if (controller.signal.reason === "timeout") {
-                this._showToast(
-                    _(
-                        "The server did not confirm this save. Check the project's history before trying again."
-                    ),
-                    "error"
+                return this._saveOfflineDraft(
+                    repoName,
+                    hashedKey,
+                    projectData,
+                    commitMessage,
+                    projectId,
+                    exported,
+                    true
                 );
-                return false;
             }
 
             // ── Network error or mid-commit disconnect → silent offline draft ─
@@ -986,7 +988,15 @@ class GitDropdownUI {
      * @param {string} commitMessage
      * @param {string} [projectId] - The project the commit was started in
      */
-    async _saveOfflineDraft(repoName, hashedKey, projectData, commitMessage, projectId, exported) {
+    async _saveOfflineDraft(
+        repoName,
+        hashedKey,
+        projectData,
+        commitMessage,
+        projectId,
+        exported,
+        replayUnconfirmed = false
+    ) {
         this._showToast(_("Saving offline draft…"), "info");
 
         const planetIframe = document.getElementById("planet-iframe");
@@ -1005,7 +1015,8 @@ class GitDropdownUI {
                 repoName,
                 hashedKey,
                 projectData,
-                commitMessage
+                commitMessage,
+                ...(replayUnconfirmed ? { replayUnconfirmed: true } : {})
             },
             "*"
         );
@@ -1014,7 +1025,14 @@ class GitDropdownUI {
             const result = await this._waitForMessage("MB_OFFLINE_COMMIT_RESULT");
             if (result.success) {
                 this.onSaveLocally(projectId, exported);
-                this._showToast(_("Saved offline ✔ — will sync when you reconnect."), "success");
+                this._showToast(
+                    replayUnconfirmed
+                        ? _(
+                              "Saved locally. Open Track my project to resolve the unconfirmed upload."
+                          )
+                        : _("Saved offline ✔ — will sync when you reconnect."),
+                    replayUnconfirmed ? "info" : "success"
+                );
                 return true;
             } else if (result.error === "OFFLINE_DRAFT_CAP_REACHED") {
                 this._showToast(
@@ -1792,12 +1810,20 @@ class GitDropdownUI {
                         cancelText: _("Cancel")
                     });
                     if (msg === null || !isCurrent()) return;
+                    const beforeSave = this.activity.prepareExport();
                     const saved = await this._doCommit(
                         repoName,
                         this._getHashedKey(),
                         msg.trim() || defaultMsg
                     );
                     if (!saved) return;
+                    if (isCurrent() && this.activity.prepareExport() !== beforeSave) {
+                        this._showToast(
+                            _("You made more changes while saving. Open history again to restore."),
+                            "info"
+                        );
+                        return;
+                    }
                 }
                 if (isCurrent()) await this._restoreCommit(commitTarget, commitMessage);
             },
@@ -1857,12 +1883,20 @@ class GitDropdownUI {
                     cancelText: _("Cancel")
                 });
                 if (userMsg === null || !isCurrent()) return;
+                const beforeSave = this.activity.prepareExport();
                 const saved = await this._doCommit(
                     repoName,
                     this._getHashedKey(),
                     userMsg.trim() || defaultMsg
                 );
                 if (!saved) return;
+                if (isCurrent() && this.activity.prepareExport() !== beforeSave) {
+                    this._showToast(
+                        _("You made more changes while saving. Open history again to restore."),
+                        "info"
+                    );
+                    return;
+                }
             }
             if (isCurrent()) await this._restoreCommit(commitTarget, commitMessage);
         });

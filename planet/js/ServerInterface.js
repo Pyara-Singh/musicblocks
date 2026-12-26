@@ -1192,7 +1192,8 @@ class ServerInterface {
         projectData,
         commitMessage,
         callback,
-        forceOffline = false
+        forceOffline = false,
+        replayUnconfirmed = false
     ) {
         const offline = forceOffline || !this.offlineManager?.isOnline;
 
@@ -1245,7 +1246,12 @@ class ServerInterface {
             return;
         }
 
-        const result = await this.offlineManager.saveDraft(projectId, projectData, commitMessage);
+        const result = await this.offlineManager.saveDraft(
+            projectId,
+            projectData,
+            commitMessage,
+            ...(replayUnconfirmed ? [true] : [])
+        );
 
         if (result.saved) {
             callback({ success: true, offline: true });

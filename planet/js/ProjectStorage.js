@@ -366,7 +366,7 @@ class ProjectStorage {
         const drafts = this.data.Projects[id]?.commitDrafts;
         if (!Array.isArray(drafts) || !Array.isArray(commits) || commits.length === 0) return;
         const synced = drafts
-            .filter(d => d.status === "synced")
+            .filter(d => d.status === "synced" && !d.manuallyAcknowledged)
             .sort((a, b) => b.timestamp - a.timestamp);
         const remove = new Set();
         let before = Infinity;

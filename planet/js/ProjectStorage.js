@@ -306,8 +306,10 @@ class ProjectStorage {
                 return false;
             }
             const wasCurrent = JSON.stringify(library) === this._loadedPrimary;
-            if (outcome.creationUnconfirmed) {
+            if (outcome.creationUnconfirmed === true) {
                 latest.pendingRepoCreation.creationUnconfirmed = true;
+            } else if (outcome.creationUnconfirmed === false) {
+                delete latest.pendingRepoCreation.creationUnconfirmed;
             } else {
                 latest.GitRepoData = {
                     repoName: outcome.repoName,
@@ -320,8 +322,11 @@ class ProjectStorage {
             await this.set(this.LocalStorageKey, library, wasCurrent);
             if (this.data.Projects[id] !== local || local.pendingRepoCreation !== pending)
                 return false;
-            local.GitRepoData = latest.GitRepoData;
-            local.pendingRepoCreation = latest.pendingRepoCreation;
+            if (outcome.creationUnconfirmed === false) delete pending.creationUnconfirmed;
+            if (outcome.creationUnconfirmed === undefined) {
+                local.GitRepoData = latest.GitRepoData;
+                local.pendingRepoCreation = latest.pendingRepoCreation;
+            }
             return true;
         });
     }

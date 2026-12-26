@@ -305,26 +305,29 @@ class OfflineCommitManager {
             repoName: pendingCreation.repoName // pre-generated, GitHub-safe
         });
 
+        const creationStillCurrent = () =>
+            this.storage.data?.Projects?.[projectId] === project &&
+            project?.pendingRepoCreation === pendingCreation &&
+            !project?.recoveredPendingOperations;
+        if (
+            this.storage.recordReplayOutcome &&
+            !(await this.storage.recordReplayOutcome(projectId, pendingCreation, {
+                creationUnconfirmed: true
+            }))
+        )
+            return { success: false, synced: 0 };
+        if (!creationStillCurrent()) return { success: false, synced: 0 };
         const result = await new Promise(resolve => {
             Promise.resolve(this.server.addProject(payload, resolve, true, true)).catch(() =>
                 resolve({ success: false, error: "CREATE_UNCONFIRMED" })
             );
         });
 
-        if (
-            result?.error === "CREATE_UNCONFIRMED" &&
-            project?.pendingRepoCreation === pendingCreation
-        ) {
-            if (this.storage.recordReplayOutcome) {
-                await this.storage.recordReplayOutcome(projectId, pendingCreation, {
-                    creationUnconfirmed: true
-                });
-            } else {
-                pendingCreation.creationUnconfirmed = true;
-                await this.storage.save();
-            }
-        }
         if (!result?.success || result.offline || !result.repository || !result.key) {
+            if (creationStillCurrent() && result?.error === "OFFLINE_RETRY_REQUIRED")
+                await this.storage.recordReplayOutcome?.(projectId, pendingCreation, {
+                    creationUnconfirmed: false
+                });
             console.error(
                 `[OfflineCommitManager] Failed to create pending repo for project ${projectId}:`,
                 result?.error
@@ -447,7 +450,8 @@ class OfflineCommitManager {
                 if (this._hasPendingRepo(id)) {
                     if (this.storage.isCurrentLibrary && !(await this.storage.isCurrentLibrary()))
                         break;
-                    const pending = projects[id].pendingRepoCreation;
+                    const pending = this.storage.data?.Projects?.[id]?.pendingRepoCreation;
+                    if (pending?.status !== "pending") continue;
                     try {
                         const result = await this._createPendingRepo(id, pending);
                         syncedCount += result?.synced || 0;
@@ -625,15 +629,18 @@ class OfflineCommitManager {
                         return { success: false, synced: syncedCount, error: "project_changed" };
                     }
                 }
-                const current = this.storage.data?.Projects?.[projectId];
-                if (
-                    current !== project ||
-                    current.GitRepoData?.repoName !== gitData?.repoName ||
-                    current.GitRepoData?.hashedKey !== gitData?.hashedKey ||
-                    current.recoveredPendingOperations ||
-                    !current.commitDrafts?.includes(draft) ||
-                    draft.status !== "pending"
-                ) {
+                const draftStillCurrent = () => {
+                    const current = this.storage.data?.Projects?.[projectId];
+                    return (
+                        current === project &&
+                        current.GitRepoData?.repoName === gitData?.repoName &&
+                        current.GitRepoData?.hashedKey === gitData?.hashedKey &&
+                        !current.recoveredPendingOperations &&
+                        current.commitDrafts?.includes(draft) &&
+                        draft.status === "pending"
+                    );
+                };
+                if (!draftStillCurrent()) {
                     return { success: false, synced: syncedCount, error: "project_changed" };
                 }
                 if (draft.replayUnconfirmed) {
@@ -643,6 +650,9 @@ class OfflineCommitManager {
                     this.storage.setReplayInFlight &&
                     !(await this.storage.setReplayInFlight(projectId, repo, key, draft, true))
                 ) {
+                    return { success: false, synced: syncedCount, error: "project_changed" };
+                }
+                if (!draftStillCurrent()) {
                     return { success: false, synced: syncedCount, error: "project_changed" };
                 }
                 const result = await new Promise(resolve => {

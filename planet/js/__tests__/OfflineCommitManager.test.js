@@ -261,6 +261,71 @@ describe("OfflineCommitManager", () => {
     });
 
     describe("Syncing Pending Commits", () => {
+        test("keeps an edit paused when saving the user's retry decision fails", async () => {
+            await manager.saveDraft("p1", "blocks", "save");
+            const draft = storage.data.Projects.p1.commitDrafts[0];
+            draft.replayUnconfirmed = true;
+            storage.save.mockRejectedValueOnce(new Error("quota"));
+            await expect(manager.resolveUnconfirmedOperation("p1", draft, "retry")).rejects.toThrow(
+                "quota"
+            );
+            expect(draft).toMatchObject({ status: "pending", replayUnconfirmed: true });
+            expect(server.editProject).not.toHaveBeenCalled();
+        });
+
+        test("stops before uploading when the replay marker cannot be committed", async () => {
+            await manager.saveDraft("p1", "blocks", "save");
+            storage.setReplayInFlight = jest.fn().mockResolvedValue(false);
+            await expect(manager.syncPending("p1")).resolves.toMatchObject({
+                error: "project_changed"
+            });
+            expect(server.editProject).not.toHaveBeenCalled();
+        });
+        test("does not send an edit when its project is deleted during marker persistence", async () => {
+            await manager.saveDraft("p1", "draft", "save");
+            storage.setReplayInFlight = jest.fn(async () => {
+                delete storage.data.Projects.p1;
+                return true;
+            });
+            await expect(manager.syncPending("p1")).resolves.toMatchObject({
+                error: "project_changed",
+                synced: 0
+            });
+            expect(server.editProject).not.toHaveBeenCalled();
+        });
+
+        test("keeps an uncertain creation paused until the user chooses a new repository", async () => {
+            const project = storage.data.Projects.p1;
+            project.GitRepoData = { repoName: "original", hashedKey: "" };
+            const pending = { status: "pending", repoName: "original", projectName: "Jazz" };
+            project.pendingRepoCreation = pending;
+            storage.recordReplayOutcome = jest.fn(async (id, operation, outcome) => {
+                expect(operation).toBe(project.pendingRepoCreation);
+                if (outcome.creationUnconfirmed) operation.creationUnconfirmed = true;
+                return true;
+            });
+            server.addProject.mockImplementation((payload, callback) => {
+                expect(project.pendingRepoCreation.creationUnconfirmed).toBe(true);
+                callback({ success: false, error: "CREATE_UNCONFIRMED" });
+            });
+            await manager._createPendingRepo("p1", pending);
+            await manager._createPendingRepo("p1", pending);
+            expect(server.addProject).toHaveBeenCalledTimes(1);
+
+            jest.spyOn(manager, "triggerSync").mockResolvedValue();
+            storage.save.mockRejectedValueOnce(new Error("quota"));
+            await expect(
+                manager.resolveUnconfirmedOperation("p1", pending, "retry")
+            ).rejects.toThrow("quota");
+            expect(project.pendingRepoCreation).toBe(pending);
+            expect(project.GitRepoData.repoName).toBe("original");
+            await expect(manager.resolveUnconfirmedOperation("p1", pending, "retry")).resolves.toBe(
+                true
+            );
+            expect(project.pendingRepoCreation.repoName).not.toBe("original");
+            expect(project.pendingRepoCreation.creationUnconfirmed).toBeUndefined();
+            expect(manager.triggerSync).toHaveBeenCalledTimes(1);
+        });
         test("skips a draft another tab acknowledged and revalidates the next draft", async () => {
             await manager.saveDraft("p1", "first", "older");
             await manager.saveDraft("p1", "second", "newer");
@@ -460,6 +525,43 @@ describe("OfflineCommitManager", () => {
     });
 
     describe("Automatic On-Reconnect Sync (_onOnline)", () => {
+        test("does not create a repository if the project disappears during the marker write", async () => {
+            const pending = { status: "pending", repoName: "deleted" };
+            storage.data.Projects.p1.pendingRepoCreation = pending;
+            storage.recordReplayOutcome = jest.fn(async () => {
+                delete storage.data.Projects.p1;
+                return true;
+            });
+            await expect(manager._createPendingRepo("p1", pending)).resolves.toEqual({
+                success: false,
+                synced: 0
+            });
+            expect(server.addProject).not.toHaveBeenCalled();
+        });
+
+        test("continues the sweep after a project is removed during the freshness read", async () => {
+            const first = storage.data.Projects.p1;
+            first.pendingRepoCreation = { status: "pending", repoName: "deleted" };
+            storage.data.Projects.p2 = {
+                ...first,
+                pendingRepoCreation: { status: "pending", repoName: "remaining" }
+            };
+            storage.isCurrentLibrary = jest
+                .fn()
+                .mockResolvedValueOnce(true)
+                .mockImplementationOnce(async () => {
+                    delete storage.data.Projects.p1;
+                    return true;
+                })
+                .mockResolvedValue(true);
+            server.addProject.mockImplementation((payload, callback) =>
+                callback({ success: false })
+            );
+
+            await manager._replayProjects();
+            expect(server.addProject).toHaveBeenCalledTimes(1);
+            expect(JSON.parse(server.addProject.mock.calls[0][0]).repoName).toBe("remaining");
+        });
         test("does not replay recovered drafts or create recovered repositories without review", async () => {
             const pending = { status: "pending", repoName: "repo", projectName: "Song" };
             storage.data.Projects.p1.pendingRepoCreation = pending;

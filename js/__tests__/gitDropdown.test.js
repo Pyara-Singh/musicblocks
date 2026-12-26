@@ -501,6 +501,33 @@ describe("GitDropdownUI - Complete Git Features Test Suite", () => {
             random.mockRestore();
         });
 
+        test.each(["create", "draft", "storage error", "no change"])(
+            "offers explicit recovery of an unconfirmed %s",
+            async kind => {
+                const operation =
+                    kind === "create" ? { creationUnconfirmed: true } : { replayUnconfirmed: true };
+                jest.spyOn(gitDropdown, "_getProjectGitData").mockReturnValue({ projectId: "p1" });
+                const resolve = jest.fn().mockResolvedValue(true);
+                if (kind === "storage error") resolve.mockRejectedValue(new Error("quota"));
+                if (kind === "no change") resolve.mockResolvedValue(false);
+                mockActivity.planet.planet = {
+                    OfflineCommitManager: {
+                        getUnconfirmedOperation: id => (id === "p1" ? operation : null),
+                        resolveUnconfirmedOperation: resolve
+                    }
+                };
+                window.MBDialog.prompt.mockResolvedValueOnce(" Retry ");
+                const toast = jest.spyOn(gitDropdown, "_showToast");
+                await gitDropdown._showCreateFlow();
+                expect(resolve).toHaveBeenCalledWith("p1", operation, "retry");
+                expect(window.MBDialog.alert).not.toHaveBeenCalled();
+                if (kind === "storage error")
+                    expect(toast).toHaveBeenCalledWith(expect.any(String), "error");
+                if (kind === "no change")
+                    expect(toast).toHaveBeenCalledWith(expect.any(String), "info");
+            }
+        );
+
         test("is used by the create flow when the name has no latin letters", async () => {
             window.MBDialog.prompt
                 .mockResolvedValueOnce("私の曲")

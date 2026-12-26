@@ -800,7 +800,13 @@ class GitDropdownUI {
         // navigator.onLine is updated synchronously by the browser when the
         // OS network interface changes — no fetch needed, no waiting.
         // If the device has no network right now, skip straight to offline draft.
-        if (gitData?.recoveredPendingOperations || this._isOffline()) {
+        const manager = this.activity?.planet?.planet?.OfflineCommitManager;
+        const drafts = manager?.storage?.data?.Projects?.[projectId]?.commitDrafts;
+        if (
+            gitData?.recoveredPendingOperations ||
+            (Array.isArray(drafts) && drafts.some(draft => draft?.status === "pending")) ||
+            this._isOffline()
+        ) {
             return this._saveOfflineDraft(
                 repoName,
                 hashedKey,

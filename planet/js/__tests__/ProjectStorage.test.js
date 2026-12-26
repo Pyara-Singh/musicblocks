@@ -79,6 +79,119 @@ describe("ProjectStorage", () => {
     });
 
     describe("set() and get()", () => {
+        it("does not leave a phantom pending draft when a recovery save runs out of space", async () => {
+            await storage.set(storage.LocalStorageKey, {
+                Projects: { song: { commitDrafts: [] } }
+            });
+            await storage.restore();
+            const write = mockLocalforage.setItem.getMockImplementation();
+            mockLocalforage.setItem.mockImplementation(async (key, value) => {
+                if (key === storage.LocalStorageKey) throw new Error("quota");
+                await write(key, value);
+            });
+            await expect(
+                storage.addCommitDraft("song", { id: "draft", status: "pending" })
+            ).rejects.toThrow("quota");
+            expect(storage.getPendingDraftCount("song")).toBe(0);
+            expect((await storage.get(storage.LocalStorageKey)).Projects.song.commitDrafts).toEqual(
+                []
+            );
+        });
+
+        it("restores history even when its cached commits and draft container are malformed", async () => {
+            await storage.set(storage.LocalStorageKey, { Projects: null });
+            await storage.set(storage.BackupStorageKey, {
+                Projects: { song: { cachedCommits: {}, commitDrafts: {} } }
+            });
+            await storage.restore();
+            expect(storage.getCachedCommits("song")).toEqual([]);
+            expect(storage.data.Projects.song.commitDrafts).toEqual([]);
+            expect(
+                (await storage.get(storage.LocalStorageKey)).Projects.song.cachedCommits
+            ).toEqual([]);
+        });
+
+        it("preserves the creation hold across reload and clears it only on a definitive non-send", async () => {
+            await storage.set(storage.LocalStorageKey, {
+                Projects: { song: { pendingRepoCreation: { repoName: "demo", status: "pending" } } }
+            });
+            await storage.restore();
+            const pending = storage.data.Projects.song.pendingRepoCreation;
+            await expect(
+                storage.recordReplayOutcome("song", { ...pending }, { creationUnconfirmed: true })
+            ).resolves.toBe(false);
+            await expect(
+                storage.recordReplayOutcome("song", pending, { creationUnconfirmed: true })
+            ).resolves.toBe(true);
+            const saved = await storage.get(storage.LocalStorageKey);
+            expect(saved.Projects.song.pendingRepoCreation.creationUnconfirmed).toBe(true);
+            expect(storage.data.Projects.song.pendingRepoCreation).toBe(pending);
+            await expect(
+                storage.recordReplayOutcome("song", pending, { creationUnconfirmed: false })
+            ).resolves.toBe(true);
+            expect(pending.creationUnconfirmed).toBeUndefined();
+            expect(
+                (await storage.get(storage.LocalStorageKey)).Projects.song.pendingRepoCreation
+            ).toEqual({ repoName: "demo", status: "pending" });
+        });
+
+        it("can track a new project offline, but cannot replace an already linked repository", async () => {
+            await storage.set(storage.LocalStorageKey, { Projects: {} });
+            await storage.restore();
+            await storage.setPendingRepoCreation("song", { repoName: "pending" });
+            expect(
+                (await storage.get(storage.LocalStorageKey)).Projects.song.pendingRepoCreation
+            ).toEqual({ repoName: "pending", status: "pending" });
+            await storage.addGitRepoData("song", "tracked", "", [], "key");
+            await expect(
+                storage.setPendingRepoCreation("song", { repoName: "replacement" })
+            ).rejects.toThrow("already has a repository");
+            await storage.clearPendingRepoCreation("song");
+            expect((await storage.get(storage.LocalStorageKey)).Projects.song).toMatchObject({
+                GitRepoData: { repoName: "tracked", hashedKey: "key" },
+                pendingRepoCreation: null
+            });
+        });
+
+        it("holds replay across reload until an upload has a definitive outcome", async () => {
+            const entry = { id: "draft", timestamp: 1234, status: "pending", data: "blocks" };
+            await storage.set(storage.LocalStorageKey, {
+                Projects: {
+                    song: {
+                        GitRepoData: { repoName: "repo", hashedKey: "key" },
+                        commitDrafts: [entry]
+                    }
+                }
+            });
+            await storage.restore();
+            const [draft] = storage.data.Projects.song.commitDrafts;
+            await expect(
+                storage.setReplayInFlight("song", "wrong-repo", "key", draft, true)
+            ).resolves.toBe(false);
+            await expect(
+                storage.getPersistedReplayState("song", "repo", "key", draft)
+            ).resolves.toEqual({ status: "pending" });
+            await expect(
+                storage.setReplayInFlight("song", "repo", "key", draft, true)
+            ).resolves.toBe(true);
+            const reopened = new ProjectStorage(mockPlanet);
+            reopened.LocalStorage = mockLocalforage;
+            await reopened.restore();
+            expect(reopened.data.Projects.song.commitDrafts[0].replayUnconfirmed).toBe(true);
+            await expect(
+                reopened.getPersistedReplayState("song", "repo", "key", entry)
+            ).resolves.toBeNull();
+
+            await expect(
+                storage.setReplayInFlight("song", "repo", "key", draft, false)
+            ).resolves.toBe(true);
+            expect(draft.replayUnconfirmed).toBeUndefined();
+            await storage.updateDraftStatus("song", "draft", "synced", "revision");
+            await expect(
+                reopened.getPersistedReplayState("song", "repo", "key", entry)
+            ).resolves.toEqual({ status: "synced", sha: "revision" });
+        });
+
         it("should store and retrieve data", async () => {
             const testData = { Projects: { 1: { ProjectName: "Test" } } };
             await storage.set("testKey", testData);
